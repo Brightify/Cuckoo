@@ -84,10 +84,10 @@ struct MemberShapeTests {
         let output = try await generateMocks(source: source)
         let unforwardable = #"reason: "Swift can't assign to an '@objc optional' requirement through its protocol")"#
         #expect(output.contains("defaultCall: cuckooDefaultImplementation.value.count!"))
-        #expect(output.contains(#"defaultCall: cuckooManager.unforwardableDefaultImplementationCall("count", \#(unforwardable)"#))
+        #expect(output.contains(#"defaultCall: cuckoo_manager.unforwardableDefaultImplementationCall("count", \#(unforwardable)"#))
         #expect(!output.contains("cuckooDefaultImplementation.value.count = newValue"))
         #expect(output.contains("defaultCall: cuckooDefaultImplementation.value[p0]!"))
-        #expect(output.contains(#"defaultCall: cuckooManager.unforwardableDefaultImplementationCall("subscript(_ p0: Int) -> String#set", \#(unforwardable)"#))
+        #expect(output.contains(#"defaultCall: cuckoo_manager.unforwardableDefaultImplementationCall("subscript(_ p0: Int) -> String#set", \#(unforwardable)"#))
         #expect(!output.contains("cuckooDefaultImplementation.value[p0] = "))
         #expect(output.contains("defaultCall: cuckooDefaultImplementation.value.required = newValue"))
     }
@@ -157,10 +157,10 @@ struct MemberShapeTests {
         // The stubbing and the verification proxy of the instance members, not the static ones'.
         #expect(loading.split(separator: "var async: __Async {").count == 3)
         #expect(loading.split(separator: "nonisolated struct __Async {").count == 3)
-        #expect(loading.contains("return .init(cuckooManager: cuckooManager, cuckooCallMatcher: cuckooCallMatcher, cuckooSourceLocation: cuckooSourceLocation)"))
+        #expect(loading.contains("return .init(cuckoo_manager: cuckoo_manager, cuckooCallMatcher: cuckooCallMatcher, cuckooSourceLocation: cuckooSourceLocation)"))
         #expect(loading.contains("\n        func value() -> Cuckoo.ProtocolStubFunction<(), Int, (()) -> Int,"))
         #expect(loading.contains("\n            func value() -> Cuckoo.ProtocolStubFunction<(), Int, nonisolated(nonsending) (()) async -> Int,"))
-        #expect(loading.split(separator: "func value() -> Cuckoo.VerifiedCall<(), Int>").count == 3)
+        #expect(loading.split(separator: "func value() -> Cuckoo.__DoNotUse<(), Int>").count == 3)
         // No proxy member is `async`: different parameters tell `load` apart already.
         #expect(!loading.contains("async -> Cuckoo."))
         // Mock, stubbing, verification and stub class: `refresh()` has no sync overload, and no member in `async`.
@@ -183,7 +183,7 @@ struct MemberShapeTests {
         #expect(!output.contains("__Async"))
         #expect(output.contains("func value() -> Cuckoo.ProtocolStubFunction<(), Int, (()) -> Int,"))
         #expect(output.contains("nonisolated(nonsending) func value() async -> Cuckoo.ProtocolStubFunction<(), Int, nonisolated(nonsending) (()) async -> Int,"))
-        #expect(output.contains("nonisolated(nonsending) func value() async -> Cuckoo.VerifiedCall<(), Int>"))
+        #expect(output.contains("nonisolated(nonsending) func value() async -> Cuckoo.__DoNotUse<(), Int>"))
     }
 
     /// A class's `static` or `final` member that implements a protocol's requirement hides the requirement, which
@@ -280,7 +280,7 @@ struct MemberShapeTests {
         #expect(!output.contains("nonisolated final class MockRefining"))
         #expect(mock.contains("    nonisolated\n    func anywhere()"))
         #expect(mock.contains("\n\n    func refined()"))
-        #expect(mock.contains("@MainActor\n        @discardableResult\n        func refined() -> Cuckoo.VerifiedCall"))
+        #expect(mock.contains("@MainActor\n        @discardableResult\n        func refined() -> Cuckoo.__DoNotUse"))
         #expect(output.contains("nonisolated final class MockStatedRefining"))
     }
 

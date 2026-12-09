@@ -14,3 +14,8 @@
 
 # Must fail: verifying a main-actor mock needs the main actor.
 51_VerifyMainActorMockOffActor: [fixture] call to main actor-isolated instance method 'render'
+
+# Cuckoo 2's names, which the mocks keep, clash with a mocked type's own `Stubbing`, `Verification` or `MocksType`:
+# see expected-failures.txt.
+43_NameClashes
+69_TrackerRows

@@ -185,6 +185,7 @@ protocol Desk {
     func box() -> Box<Int>
     func screen() -> Screen
     func range() -> Range
+    @available(macOS 14, iOS 17, tvOS 17, watchOS 10, *)
     func modern() -> Modern
     func canvas() -> Canvas
     func document() -> Document

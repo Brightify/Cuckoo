@@ -1,25 +1,20 @@
-// swift-tools-version:6.2
+// swift-tools-version:6.0
+
+// The manifest for Swift 6.0 and 6.1. Package@swift-6.2.swift is the one for Swift 6.2 and later, with the settings
+// and the test target that need it: keep the two in step.
 
 import PackageDescription
 
-// Our own targets treat warnings as errors (roadmap Phase 2 item 6). SwiftPM ignores warning-control
-// settings in packages fetched by URL, so this never fails the build of a project that depends on Cuckoo
-// that way. A local path dependency does get the setting.
-// They also adopt the Swift 7 upcoming features that only change what compiles (roadmap Phase 3.5).
-// The behaviour-changing ones are covered by the CI job that adds them, comma-separated,
-// through `CUCKOO_UPCOMING_FEATURES`.
+// Swift 6.2's manifest also treats warnings as errors and adopts the upcoming features 6.0 doesn't have.
 let swiftSettings: [SwiftSetting] = [
-    .treatAllWarnings(as: .error),
     .enableUpcomingFeature("ExistentialAny"),
-    .enableUpcomingFeature("MemberImportVisibility"),
     .enableUpcomingFeature("InternalImportsByDefault"),
-    .enableUpcomingFeature("ImmutableWeakCaptures"),
 ] + (Context.environment["CUCKOO_UPCOMING_FEATURES"] ?? "")
     .split(separator: ",")
     .map { .enableUpcomingFeature(String($0)) }
 
 /// Where the plugins' generator comes from. Master builds it from source. The release workflow's tagged commit sets
-/// `prebuiltGenerator` to the release's `artifactbundle` (roadmap Phase 5 item 2), so plugin users don't compile
+/// `prebuiltGenerator` to the release's `artifactbundle`, so plugin users don't compile
 /// swift-syntax; `scripts/smoke-test-artifactbundle.sh` sets a local bundle to test one before it's released.
 enum GeneratorBinary {
     case remote(url: String, checksum: String)
@@ -32,7 +27,7 @@ let prebuiltGenerator: GeneratorBinary? = nil
 let generator: Target.Dependency = prebuiltGenerator == nil ? "CuckooGenerator" : "CuckooGeneratorBinary"
 /// With a prebuilt generator, the package declares neither the generator's source target nor its dependencies, so
 /// swift-syntax doesn't constrain what a user's other packages, such as macro packages, resolve it to. Nor does it
-/// declare the test targets and the test-only plugin, which a user's build would otherwise compile.
+/// declare the test targets, which a user's build would otherwise compile.
 let buildsGenerator = prebuiltGenerator == nil
 let generatorBinaryTargets: [Target] = switch prebuiltGenerator {
 case .remote(let url, let checksum): [.binaryTarget(name: "CuckooGeneratorBinary", url: url, checksum: checksum)]
@@ -43,10 +38,10 @@ case nil: []
 let package = Package(
     name: "Cuckoo",
     platforms: [
-        .iOS("17.0"),
-        .tvOS("17.0"),
-        .macOS("14.0"),
-        .watchOS("10.0"),
+        .iOS("16.0"),
+        .tvOS("16.0"),
+        .macOS("13.0"),
+        .watchOS("9.0"),
     ],
     products: [
         .library(
@@ -57,11 +52,29 @@ let package = Package(
             name: "CuckooPlugin",
             targets: ["CuckooPlugin"]
         ),
-    ],
+        // Cuckoo 2's name for `CuckooPlugin`, which is the same plugin.
+        .plugin(
+            name: "CuckooPluginModular",
+            targets: ["CuckooPlugin"]
+        ),
+        // Cuckoo 2's other plugin: every Cuckoofile module into one file.
+        .plugin(
+            name: "CuckooPluginSingleFile",
+            targets: ["CuckooPluginSingleFile"]
+        ),
+    ] + (!buildsGenerator ? [] : [
+        // The generator, for running by hand or from a script, as in Cuckoo 2. A release's manifest uses the prebuilt
+        // generator instead, which a product can't name: run the one in its `CuckooGenerator.artifactbundle.zip`.
+        .executable(
+            name: "CuckooGenerator",
+            targets: ["CuckooGenerator"]
+        ),
+    ]),
     dependencies: !buildsGenerator ? [] : [
         // Up to the next major release, so Cuckoo resolves alongside users' other packages. Packages still
         // at 0.x may break in a minor release, so they stop at the next minor one. The lockfiles pin exact revisions.
-        .package(url: "https://github.com/swiftlang/swift-syntax", "602.0.0"..<"605.0.0"),
+        // 600 is Swift 6.0's. A generator built with 600 or 601 writes mocks for compilers before Swift 6.2 only.
+        .package(url: "https://github.com/swiftlang/swift-syntax", "600.0.0"..<"605.0.0"),
         .package(url: "https://github.com/apple/swift-argument-parser", from: "1.8.2"),
         .package(url: "https://github.com/dduan/TOMLDecoder", .upToNextMinor(from: "0.4.5")),
     ],
@@ -108,54 +121,50 @@ let package = Package(
             path: "Tests/Plugin/Source",
             swiftSettings: swiftSettings
         ),
-        // Built with MainActor default isolation; its Cuckoofile entry sets `defaultIsolation` to match.
-        .target(
-            name: "CuckooMainActorTestSources",
-            path: "Tests/MainActor/Source",
-            swiftSettings: swiftSettings + [.defaultIsolation(MainActor.self)]
-        ),
         .target(
             name: "CuckooMocks",
-            dependencies: ["Cuckoo", "CuckooTestSources", "CuckooPluginTestSources", "CuckooMainActorTestSources"],
+            dependencies: ["Cuckoo", "CuckooTestSources", "CuckooPluginTestSources"],
             path: "Tests/Swift/Mocks",
             swiftSettings: swiftSettings,
             plugins: ["CuckooPlugin"]
         ),
         .testTarget(
             name: "CuckooTests",
-            dependencies: ["Cuckoo", "CuckooTestSources", "CuckooPluginTestSources", "CuckooMainActorTestSources", "CuckooMocks"],
+            dependencies: ["Cuckoo", "CuckooTestSources", "CuckooPluginTestSources", "CuckooMocks"],
             path: "Tests",
             exclude: ["Swift/Source", "Swift/Mocks", "Plugin/Source", "MainActor", "SingleFile"],
             swiftSettings: swiftSettings
         ),
-        // A test-only plugin generates every Cuckoofile module into one file, as the generator does for modules that
-        // share an `output`, which merges the imports of all the sources.
+        // `CuckooPluginSingleFile` generates every Cuckoofile module into one file, as the generator does for modules
+        // that share an `output`, which merges the imports of all the sources.
         .target(
             name: "CuckooSingleFileMocks",
-            dependencies: ["Cuckoo", "CuckooTestSources", "CuckooPluginTestSources", "CuckooMainActorTestSources"],
+            dependencies: ["Cuckoo", "CuckooTestSources", "CuckooPluginTestSources"],
             path: "Tests/SingleFile/Mocks",
             swiftSettings: swiftSettings,
-            plugins: ["CuckooSingleFileTestPlugin"]
+            plugins: ["CuckooPluginSingleFile"]
         ),
         .testTarget(
             name: "CuckooSingleFileTests",
-            dependencies: ["Cuckoo", "CuckooTestSources", "CuckooPluginTestSources", "CuckooMainActorTestSources", "CuckooSingleFileMocks"],
+            dependencies: ["Cuckoo", "CuckooTestSources", "CuckooPluginTestSources", "CuckooSingleFileMocks"],
             path: "Tests/SingleFile",
-            exclude: ["Mocks", "Plugin"],
+            exclude: ["Mocks"],
             swiftSettings: swiftSettings
-        ),
-        .plugin(
-            name: "CuckooSingleFileTestPlugin",
-            capability: .buildTool(),
-            dependencies: [generator],
-            path: "Tests/SingleFile/Plugin"
         ),
     ]) + [
         .plugin(
             name: "CuckooPlugin",
             capability: .buildTool(),
             dependencies: [generator],
-            path: "Generator/Plugin"
+            path: "Generator/Plugin",
+            // Its own target, which links the files the two plugins share.
+            exclude: ["SingleFile"]
+        ),
+        .plugin(
+            name: "CuckooPluginSingleFile",
+            capability: .buildTool(),
+            dependencies: [generator],
+            path: "Generator/Plugin/SingleFile"
         ),
     ] + generatorBinaryTargets
 )

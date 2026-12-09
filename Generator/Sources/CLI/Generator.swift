@@ -52,17 +52,20 @@ final class Generator {
         for module in modules {
             prepared.append(try await prepare(module))
         }
+        // A module with no files adds no imports: a Cuckoo 2 placeholder entry, or one for a target the test target
+        // doesn't depend on, may import a module it can't see.
+        let contributing = prepared.filter { !$0.files.isEmpty }
         let sharedImports = FileHeaderHandler.imports(
-            for: prepared.flatMap(\.files),
-            imports: OrderedSet(prepared.flatMap(\.module.imports)).values,
-            publicImports: OrderedSet(prepared.flatMap(\.module.publicImports)).values,
-            testableImports: OrderedSet(prepared.flatMap(\.module.testableImports)).values,
-            publicModules: prepared.reduce(into: Set<String>()) { $0.formUnion(publicModules(in: $1.files, module: $1.module)) },
-            typesByModule: prepared.reduce(into: [String: [TopLevelType]]()) { typesByModule, module in
+            for: contributing.flatMap(\.files),
+            imports: OrderedSet(contributing.flatMap(\.module.imports)).values,
+            publicImports: OrderedSet(contributing.flatMap(\.module.publicImports)).values,
+            testableImports: OrderedSet(contributing.flatMap(\.module.testableImports)).values,
+            publicModules: contributing.reduce(into: Set<String>()) { $0.formUnion(publicModules(in: $1.files, module: $1.module)) },
+            typesByModule: contributing.reduce(into: [String: [TopLevelType]]()) { typesByModule, module in
                 typesByModule.merge(module.typesByModule) { existing, added in existing + added.filter { !existing.contains($0) } }
             }
         )
-        var contents: [String] = prepared.contains { !$0.files.isEmpty } ? [sharedImports] : []
+        var contents: [String] = contributing.isEmpty ? [] : [sharedImports]
         for module in prepared {
             // The shared imports stand in for the module's own, so none are repeated.
             contents += try await render(module, sharedImports: "", verbose: verbose).map(\.contents)
@@ -71,21 +74,33 @@ final class Generator {
     }
 
     /// Each of the module's sources with the files it stands for, a glob's matches, and a warning for each source that
-    /// matches none: usually a typo or a moved directory, which would otherwise just leave mocks out. The files a build
-    /// plugin passes are used as they are, and aren't checked.
+    /// matches none: usually a typo or a moved directory, which would otherwise just leave mocks out. With
+    /// `glob = false`, a source is the file of its path. The files a build plugin passes, for the module or its
+    /// `xcodeproj` target, are used as they are, and aren't checked.
     static func expandSources(of module: Module) -> (sources: [(source: Path, files: [Path])], warnings: [String]) {
         let expanded = (module.sources ?? []).map { source in
-            (source: source, files: module.sourcesAreFromPlugin ? [source].filter(\.exists) : Glob(pattern: source.description).paths.map { Path($0) })
+            (source: source, files: module.sourcesAreFromPlugin || !module.options.glob ? [source].filter(\.exists) : Glob(pattern: source.description).paths.map { Path($0) })
         }
         var warnings = module.sourcesAreFromPlugin ? [] : expanded.filter(\.files.isEmpty).map { source, _ in
-            // As written, without the escapes the Cuckoofile's folder got when the source was joined to it.
-            "The source '\(Glob.unescaped(source.rawValue))' of module \(module.name) matches no files."
+            module.options.glob
+                // As written, without the escapes the Cuckoofile's folder got when the source was joined to it.
+                ? "The source '\(Glob.unescaped(source.rawValue))' of module \(module.name) matches no files."
+                : "The source '\(source.rawValue)' of module \(module.name) doesn't exist."
         }
-        // Run by hand, an entry has only its own `sources`: without any it generates an empty file.
-        if !module.sourcesAreFromPlugin, module.sources?.isEmpty ?? true {
+        // As Cuckoo 2 merged them, the files of the `xcodeproj` target come after `sources`.
+        let xcodeproj = (module.xcodeprojSources ?? []).map { (source: $0, files: [$0].filter(\.exists)) }
+        if let table = module.xcodeproj, module.xcodeprojSources == nil {
+            let rest = module.sources?.isEmpty ?? true ? "It lists no `sources`, so it generates no mocks" : "Only its `sources` are mocked"
+            warnings.append(
+                "Module \(module.name) reads the files of the Xcode target '\(table.target)' from its `xcodeproj` table, "
+                    + "which only Cuckoo's build plugins can do, for a target of the Xcode project they build. \(rest): "
+                    + "list the target's files in `sources` to mock them here."
+            )
+        } else if !module.sourcesAreFromPlugin, module.xcodeproj == nil, module.sources?.isEmpty ?? true {
+            // Run by hand, an entry has only its own `sources`: without any it generates an empty file.
             warnings.append("Module \(module.name) lists no sources, so it generates no mocks. List the files to mock in its `sources`, as `sources = [\"Sources/App/**/*.swift\"]`.")
         }
-        return (expanded, warnings)
+        return (expanded + xcodeproj, warnings)
     }
 
     private static func prepare(_ module: Module) async throws -> PreparedModule {
@@ -298,7 +313,7 @@ final class Generator {
                 path: file.file.path,
                 contents: [
                     file.file.path == firstPath && sharedImports?.isEmpty == false ? sharedImports : nil,
-                    FileHeaderHandler.header(for: file, relativeTo: module.projectDirectory, timestamp: timestamp),
+                    module.options.omitHeaders ? nil : FileHeaderHandler.header(for: file, relativeTo: module.projectDirectory, timestamp: timestamp),
                     sharedImports == nil ? prepared.imports(for: [file]) : nil,
                     try mocks(of: file, module: module, defaults: prepared.defaults),
                 ]

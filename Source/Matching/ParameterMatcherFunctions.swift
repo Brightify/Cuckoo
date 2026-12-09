@@ -121,3 +121,52 @@ struct Identity<Object: AnyObject>: @unchecked Sendable {
         object === other
     }
 }
+
+/// Returns an identity matcher for an object that isn't `Equatable`. Prefer ``sameInstance(as:)->SendableMatcher<T>``,
+/// which says what it compares.
+@_disfavoredOverload
+public func equal<T: AnyObject>(to value: T) -> SendableMatcher<T> {
+    sameInstance(as: value)
+}
+
+/// Returns an identity matcher for an object that isn't `Equatable`. Prefer ``sameInstance(as:)->SendableMatcher<T?>``,
+/// which says what it compares.
+@_disfavoredOverload
+public func equal<T: AnyObject>(to value: T?) -> SendableMatcher<T?> {
+    sameInstance(as: value)
+}
+
+/// Returns a matcher matching any `Int` value.
+public func anyInt() -> SendableMatcher<Int> {
+    SendableMatcher()
+}
+
+/// Returns a matcher matching any `String` value.
+public func anyString() -> SendableMatcher<String> {
+    SendableMatcher()
+}
+
+/// Returns a matcher matching any `Int` value, but not `nil`.
+public func anyInt() -> SendableMatcher<Int?> {
+    notNil()
+}
+
+/// Returns a matcher matching any `String` value, but not `nil`.
+public func anyString() -> SendableMatcher<String?> {
+    notNil()
+}
+
+/// Returns a matcher matching any closure.
+public func anyClosure<T>() -> SendableMatcher<T> {
+    SendableMatcher()
+}
+
+/// Returns a matcher matching any throwing closure.
+public func anyThrowingClosure<T>() -> SendableMatcher<T> {
+    SendableMatcher()
+}
+
+/// Returns a matcher matching any optional throwing closure, but not `nil`.
+public func anyOptionalThrowingClosure<T>() -> SendableMatcher<T?> {
+    notNil()
+}

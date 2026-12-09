@@ -40,6 +40,29 @@ struct SourcesArgumentsTests {
         #expect(try String(contentsOf: long, encoding: .utf8).split(separator: "\n").count == 300)
     }
 
+    /// The files of the `xcodeproj` targets, by entry: inline, with an entry whose target has no files named alone,
+    /// or in a file when long. No entries, no arguments.
+    @Test
+    func xcodeprojSourcesArePassedByEntry() throws {
+        let list = temporaryList()
+        defer { try? FileManager.default.removeItem(at: list.deletingLastPathComponent()) }
+        #expect(try xcodeprojSourcesArguments([], listURL: list) == ([], []))
+
+        let (arguments, inputFiles) = try xcodeprojSourcesArguments(
+            [XcodeprojSources(entry: "App", urls: [URL(filePath: "/p/A.swift"), URL(filePath: "/p/B.swift")]), XcodeprojSources(entry: "Empty", urls: [])],
+            listURL: list
+        )
+        #expect(arguments == ["--xcodeproj-source", "App\t/p/A.swift", "--xcodeproj-source", "App\t/p/B.swift", "--xcodeproj-source", "Empty\t"])
+        #expect(inputFiles.isEmpty)
+
+        let path = "/p/" + String(repeating: "a", count: 1000) + ".swift"
+        let long = (0..<300).map { URL(filePath: path + "\($0)") }
+        let (longArguments, longInputs) = try xcodeprojSourcesArguments([XcodeprojSources(entry: "App", urls: long)], listURL: list)
+        #expect(longArguments == ["--xcodeproj-sources-list", list.path(percentEncoded: false)])
+        #expect(longInputs == [list])
+        #expect(try String(contentsOf: list, encoding: .utf8).split(separator: "\n").first == "App\t\(path)0")
+    }
+
     /// An unchanged list isn't rewritten, so the build doesn't rerun the generator.
     @Test
     func anUnchangedListIsNotRewritten() throws {

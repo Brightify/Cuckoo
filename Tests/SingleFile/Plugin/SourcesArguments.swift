@@ -1,1 +1,0 @@
-../../../Generator/Plugin/SourcesArguments.swift

@@ -12,13 +12,13 @@ enum VerificationProxyBuilder {
         let access = container.accessibility.spaced
         var members = MemberList()
 
-        try members.append("private let cuckooManager: Cuckoo.MockManager", of: name)
+        try members.append("private let cuckoo_manager: Cuckoo.MockManager", of: name)
         try members.append("private let cuckooCallMatcher: Cuckoo.CallMatcher", of: name)
         try members.append("private let cuckooSourceLocation: Cuckoo.CuckooSourceLocation", of: name)
         members.separate()
         try members.append(lines([
             "\(access)init(manager: Cuckoo.MockManager, callMatcher: Cuckoo.CallMatcher, sourceLocation: Cuckoo.CuckooSourceLocation) {",
-            "    self.cuckooManager = manager",
+            "    self.cuckoo_manager = manager",
             "    self.cuckooCallMatcher = callMatcher",
             "    self.cuckooSourceLocation = sourceLocation",
             "}",
@@ -48,14 +48,14 @@ enum VerificationProxyBuilder {
         }
         if !asyncOverloads.isEmpty {
             var overloads = MemberList()
-            try overloads.append("fileprivate let cuckooManager: Cuckoo.MockManager", of: name)
+            try overloads.append("fileprivate let cuckoo_manager: Cuckoo.MockManager", of: name)
             try overloads.append("fileprivate let cuckooCallMatcher: Cuckoo.CallMatcher", of: name)
             try overloads.append("fileprivate let cuckooSourceLocation: Cuckoo.CuckooSourceLocation", of: name)
             for method in asyncOverloads {
                 overloads.separate()
                 try overloads.append(overloads.conditional(method, source(of: method, access: GeneratorHelper.proxyAccess(of: method, in: container), isAsync: false)), of: "\(container.name).\(method.name)")
             }
-            let namespace = "\(access)nonisolated struct \(GeneratorHelper.asyncNamespaceType) {\n}"
+            let namespace = "\(access)\(GeneratorHelper.nonisolatedTypeModifier)struct \(GeneratorHelper.asyncNamespaceType) {\n}"
             guard var namespaceDeclaration = try Fragment.declaration(namespace, of: name).as(StructDeclSyntax.self) else {
                 throw FragmentError.unparsable(declaration: name, source: namespace)
             }
@@ -64,7 +64,7 @@ enum VerificationProxyBuilder {
             try members.append(lines([
                 "/// The async overloads of the methods that have a sync one too, for a synchronous block.",
                 "\(access)var async: \(GeneratorHelper.asyncNamespaceType) {",
-                "    return .init(cuckooManager: cuckooManager, cuckooCallMatcher: cuckooCallMatcher, cuckooSourceLocation: cuckooSourceLocation)",
+                "    return .init(cuckoo_manager: cuckoo_manager, cuckooCallMatcher: cuckooCallMatcher, cuckooSourceLocation: cuckooSourceLocation)",
                 "}",
             ]), of: name)
             members.separate()
@@ -84,7 +84,7 @@ enum VerificationProxyBuilder {
             }
         }
 
-        let header = "\(access)nonisolated struct \(name): Cuckoo.VerificationProxy {\n}"
+        let header = "\(access)\(GeneratorHelper.nonisolatedTypeModifier)struct \(name): Cuckoo.VerificationProxy {\n}"
         guard var structDeclaration = try Fragment.declaration(header, of: name).as(StructDeclSyntax.self) else {
             throw FragmentError.unparsable(declaration: name, source: header)
         }
@@ -97,7 +97,7 @@ enum VerificationProxyBuilder {
         source.append(contentsOf: isolation(property.stubIsolation))
         let type = GeneratorHelper.genericSafeType(from: (property.isReadOnly ? property.type : property.type.unoptionaled).description)
         source.append("\(memberAccess.spaced)var \(property.name): Cuckoo.\(property.verifyType)<\(type)> {")
-        source.append("    return .init(manager: cuckooManager, name: \(Fragment.literal(property.name)), callMatcher: cuckooCallMatcher, sourceLocation: cuckooSourceLocation)")
+        source.append("    return .init(manager: cuckoo_manager, name: \(Fragment.literal(property.name)), callMatcher: cuckooCallMatcher, sourceLocation: cuckooSourceLocation)")
         source.append("}")
         return lines(source)
     }
@@ -110,8 +110,8 @@ enum VerificationProxyBuilder {
         let whereClause = GeneratorHelper.matchableGenericsWhereClause(from: method, forVerification: true)
         // An async member that no global actor isolates runs on its caller's actor: a plain `async` one would send
         // the proxy, which isn't `Sendable`, off a caller on the main actor.
-        let execution = isAsync && method.stubIsolation.globalActor == nil ? "nonisolated(nonsending) " : ""
-        return "\(memberAccess.spaced)\(execution)func \(method.proxyName)\(generics)(\(parameters))\(isAsync ? " async" : "") -> Cuckoo.VerifiedCall<(\(input)), \(output)>\(whereClause) {"
+        let execution = isAsync && method.stubIsolation.globalActor == nil ? GeneratorHelper.nonsendingModifier : ""
+        return "\(memberAccess.spaced)\(execution)func \(method.proxyName)\(generics)(\(parameters))\(isAsync ? " async" : "") -> Cuckoo.__DoNotUse<(\(input)), \(output)>\(whereClause) {"
     }
 
     private static func source(of method: Method, access memberAccess: Accessibility, isAsync: Bool) -> String {
@@ -142,19 +142,19 @@ enum VerificationProxyBuilder {
         var accessor = attributes
         accessor.append("\(memberAccess.spaced)subscript\(generics)(\(parameters)) -> __Subscript\(number)\(subscriptDeclaration.genericArgumentsClause)\(whereClause) {")
         accessor.append("    \(GeneratorHelper.parameterMatchers(for: keys))")
-        accessor.append("    return .init(cuckooManager: cuckooManager, cuckooCallMatcher: cuckooCallMatcher, cuckooSourceLocation: cuckooSourceLocation, matchers: matchers)")
+        accessor.append("    return .init(cuckoo_manager: cuckoo_manager, cuckooCallMatcher: cuckooCallMatcher, cuckooSourceLocation: cuckooSourceLocation, matchers: matchers)")
         accessor.append("}")
 
         var type = attributes
-        type.append("\(memberAccess.spaced)nonisolated struct __Subscript\(number)\(subscriptDeclaration.genericParametersClause)\(subscriptDeclaration.whereClause) {")
-        type.append("    fileprivate let cuckooManager: Cuckoo.MockManager")
+        type.append("\(memberAccess.spaced)\(GeneratorHelper.nonisolatedTypeModifier)struct __Subscript\(number)\(subscriptDeclaration.genericParametersClause)\(subscriptDeclaration.whereClause) {")
+        type.append("    fileprivate let cuckoo_manager: Cuckoo.MockManager")
         type.append("    fileprivate let cuckooCallMatcher: Cuckoo.CallMatcher")
         type.append("    fileprivate let cuckooSourceLocation: Cuckoo.CuckooSourceLocation")
         type.append("    fileprivate let matchers: [Cuckoo.ParameterMatcher<(\(getterInput))>]")
         type.append("")
         type.append(contentsOf: actor)
         type.append("    @discardableResult")
-        type.append("    \(memberAccess.spaced)func get() -> Cuckoo.VerifiedCall<(\(getterInput)), \(GeneratorHelper.genericSafeType(from: getterTypes.output))> {")
+        type.append("    \(memberAccess.spaced)func get() -> Cuckoo.__DoNotUse<(\(getterInput)), \(GeneratorHelper.genericSafeType(from: getterTypes.output))> {")
         type.append(contentsOf: verify(getter).map { "    \($0)" })
         type.append("    }")
         if !subscriptDeclaration.isReadOnly {
@@ -164,7 +164,7 @@ enum VerificationProxyBuilder {
             type.append("")
             type.append(contentsOf: actor)
             type.append("    @discardableResult")
-            type.append("    \(memberAccess.spaced)func set<\(subscriptDeclaration.newValueMatcherGeneric(sendable: false))>(_ \(subscriptDeclaration.newValueName): \(GeneratorHelper.matcherPrefix)\(index)) -> Cuckoo.VerifiedCall<(\(setterInput)), Void> where \(subscriptDeclaration.newValueMatcherConstraint) {")
+            type.append("    \(memberAccess.spaced)func set<\(subscriptDeclaration.newValueMatcherGeneric(sendable: false))>(_ \(subscriptDeclaration.newValueName): \(GeneratorHelper.matcherPrefix)\(index)) -> Cuckoo.__DoNotUse<(\(setterInput)), Void> where \(subscriptDeclaration.newValueMatcherConstraint) {")
             type.append("        let matchers: [Cuckoo.ParameterMatcher<(\(setterInput))>] = \(subscriptDeclaration.keyMatchers(sendable: false))[\(subscriptDeclaration.newValueMatcher(sendable: false))]")
             type.append(contentsOf: verify(setter).map { "    \($0)" })
             type.append("    }")
@@ -182,7 +182,7 @@ enum VerificationProxyBuilder {
     /// The lines that verify the member's calls against the matchers in `matchers`.
     private static func verify(_ method: Method) -> [String] {
         [
-            "    return cuckooManager.verify(",
+            "    return cuckoo_manager.verify(",
             "        \(Fragment.literal(method.fullyQualifiedName)),",
             "        callMatcher: cuckooCallMatcher,",
             "        parameterMatchers: matchers,",

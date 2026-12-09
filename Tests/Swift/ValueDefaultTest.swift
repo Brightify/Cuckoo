@@ -76,8 +76,8 @@ struct ValueDefaultTest {
         let log = FailureLog()
         let mock = MockConsole()
         var configuration = log.configuration
-        configuration.defaultValues.register(Preferences(volume: 9, label: "registered"))
-        configuration.defaultValues.register(Heading.south)
+        configuration.defaultValues.register(value: Preferences(volume: 9, label: "registered"))
+        configuration.defaultValues.register(value: Heading.south)
 
         CuckooConfiguration.$current.withValue(configuration) {
             #expect(mock.preferences == Preferences(volume: 9, label: "registered"))
@@ -86,9 +86,10 @@ struct ValueDefaultTest {
         #expect(log.all.count == 2)
     }
 
+    #if compiler(>=6.1)
     @Test(.cuckoo(defaultValues: {
         var values = DefaultValues()
-        values.register(Heading.south)
+        values.register(value: Heading.south)
         return values
     }()))
     func aDefaultFromTheTraitWinsToo() {
@@ -100,6 +101,7 @@ struct ValueDefaultTest {
         }
         #expect(log.all.count == 1)
     }
+    #endif
 
     @Test
     func aStubbedCallReturnsItsStubbedValue() {
@@ -136,7 +138,7 @@ struct ValueDefaultTest {
         #expect(CabinetStub().heading() == .north)
 
         var configuration = CuckooConfiguration.current
-        configuration.defaultValues.register(Heading.south)
+        configuration.defaultValues.register(value: Heading.south)
         CuckooConfiguration.$current.withValue(configuration) {
             #expect(console.heading() == .south)
         }

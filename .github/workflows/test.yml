@@ -20,8 +20,11 @@ concurrency:
 permissions:
   contents: read
 
-# Every macOS job uses its image's default Xcode, so each image covers one Swift version.
-# macos-15 isn't used: its default is Xcode 16.4 / Swift 6.1, below the Swift 6.2 minimum.
+# Every macOS job uses its image's default Xcode, so each image covers one Swift version, except the macos-15 leg,
+# which selects Xcode 16.0 (Swift 6.0), the oldest supported toolchain.
+# Before Swift 6.2 the generator writes mocks without `nonisolated(nonsending)` and `nonisolated` types and
+# conformances. The `legacy` Linux leg builds that form with the newest toolchain (CUCKOO_LEGACY_CONCURRENCY), so it
+# stays tested between runs on the old toolchains.
 # Swift 6.4 made swiftbuild the default build system; older toolchains use the native one.
 # SwiftPM 6.4 deprecates native, so Linux tests 6.4 with swiftbuild only. On macOS each image runs only its
 # default build system, because macOS runners queue far longer than Linux ones.
@@ -68,13 +71,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { swift: "6.0", build-system: native, swift-syntax: "600.0.0" }
+          - { swift: "6.1", build-system: native, swift-syntax: "601.0.0" }
           - { swift: "6.2", build-system: native }
           - { swift: "6.2", build-system: native, swift-syntax: "602.0.0" }
           - { swift: "6.3", build-system: native, swift-syntax: "603.0.0" }
           - { swift: "6.3", build-system: native }
           - { swift: "6.4", build-system: swiftbuild }
+          - { swift: "6.4", build-system: swiftbuild, legacy: true }
     env:
       SWIFT_BUILD_FLAGS: --build-system ${{ matrix.build-system }}
+      CUCKOO_LEGACY_CONCURRENCY: ${{ matrix.legacy && '1' || '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -88,7 +95,9 @@ jobs:
         run: swift test $SWIFT_BUILD_FLAGS
       - name: Swift 6 matrix
         run: scripts/swift6-matrix.sh
+      # Default isolation is Swift 6.2's.
       - name: Swift 6 matrix with default MainActor isolation
+        if: ${{ !contains(fromJSON('["6.0", "6.1"]'), matrix.swift) && !matrix.legacy }}
         run: scripts/swift6-matrix.sh -default-isolation MainActor
         env:
           SWIFT6_MATRIX_EXPECTED: Fixtures/Swift6/expected-failures-default-mainactor.txt
@@ -212,6 +221,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { runner: macos-15, build-system: native, xcode: "16.0" }
           - { runner: macos-26, build-system: native }
           - { runner: xcode-27, build-system: swiftbuild }
     env:
@@ -219,6 +229,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Select Xcode ${{ matrix.xcode }}
+        if: matrix.xcode
+        run: sudo xcode-select -s "/Applications/Xcode_${{ matrix.xcode }}.app"
       - name: Show toolchain
         run: |
           ls -d /Applications/Xcode*.app
@@ -228,6 +241,7 @@ jobs:
       - name: Swift 6 matrix
         run: scripts/swift6-matrix.sh
       - name: Swift 6 matrix with default MainActor isolation
+        if: ${{ !matrix.xcode }}
         run: scripts/swift6-matrix.sh -default-isolation MainActor
         env:
           SWIFT6_MATRIX_EXPECTED: Fixtures/Swift6/expected-failures-default-mainactor.txt
@@ -270,7 +284,7 @@ jobs:
       # Xcode 26.6 also builds the generator's dependencies for the destination, so they all have to build
       # for tvOS and watchOS too. Every step builds the arm64 slice only, the plugin's tool included, which would
       # otherwise build universal: the runners are Apple Silicon, and Xcode 27.2's linker warns on x86_64 objects
-      # that prelink an @objc protocol with a Swift protocol inheriting an Objective-C one (roadmap item 11). The
+      # that prelink an @objc protocol with a Swift protocol inheriting an Objective-C one. The
       # Intel slice users get is built by the generator bundle step, on master.
       - name: Install the CuckooTests scheme
         run: scripts/install-scheme.sh

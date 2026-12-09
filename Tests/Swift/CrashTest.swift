@@ -6,7 +6,8 @@ import Testing
 
 // Exit tests run their body in a child process, which Swift Testing supports on macOS and Linux, not on the iOS,
 // tvOS or watchOS simulators.
-#if os(macOS) || os(Linux)
+// Exit tests need Swift 6.2.
+#if (os(macOS) || os(Linux)) && compiler(>=6.2)
 /// The calls that can't be answered, and the misuses that would leave a mock in a state no test means, record a
 /// failure and then stop the process.
 struct CrashTest {
@@ -29,50 +30,10 @@ struct CrashTest {
             late.noReturn()
             late.enableSuperclassSpy()
         })
-        #expect(String(decoding: result.standardErrorContent, as: UTF8.self).contains("Enabling superclass spy is not allowed after the mock's first stub or call"))
+        #expect(String(decoding: result.standardErrorContent, as: UTF8.self).contains("Enabling superclass spy is not allowed after the mock has been called"))
     }
 
-    /// A stub sets the mock up too: the spy can't come after it.
-    @Test
-    func superclassSpyAfterTheFirstStubStopsTheProcess() async throws {
-        let result = try #require(await #expect(processExitsWith: .failure, observing: [\.standardErrorContent]) {
-            let late = MockTestedClass()
-            stub(late) { stub in
-                when(stub.noReturn()).thenDoNothing()
-            }
-            late.enableSuperclassSpy()
-        })
-        #expect(String(decoding: result.standardErrorContent, as: UTF8.self).contains("Enabling superclass spy is not allowed after the mock's first stub or call"))
-    }
-
-    /// `reset` clears a mock's stubs and calls, but doesn't make it new: the spy still can't be enabled.
-    @Test
-    func superclassSpyAfterResetStopsTheProcess() async throws {
-        let result = try #require(await #expect(processExitsWith: .failure, observing: [\.standardErrorContent]) {
-            let late = MockTestedClass()
-            stub(late) { stub in
-                when(stub.noReturn()).thenDoNothing()
-            }
-            late.noReturn()
-            reset(late)
-            late.enableSuperclassSpy()
-        })
-        #expect(String(decoding: result.standardErrorContent, as: UTF8.self).contains("Enabling superclass spy is not allowed after the mock's first stub or call"))
-    }
-
-    /// `clearInvocations` doesn't make a mock new either: the default implementation still can't be enabled.
-    @Test
-    func defaultImplementationAfterClearInvocationsStopsTheProcess() async throws {
-        let result = try #require(await #expect(processExitsWith: .failure, observing: [\.standardErrorContent]) {
-            let late = MockTestedProtocol()
-            _ = late.count(characters: "a")
-            clearInvocations(late)
-            late.enableDefaultImplementation(TestedProtocolStub())
-        })
-        #expect(String(decoding: result.standardErrorContent, as: UTF8.self).contains("Enabling the default implementation is not allowed after the mock's first stub or call"))
-    }
-
-    /// Nor can the default implementation be replaced once the mock is in use.
+    /// Nor can the default implementation be replaced once the mock has been called.
     @Test
     func replacingTheDefaultImplementationAfterTheFirstCallStopsTheProcess() async throws {
         let result = try #require(await #expect(processExitsWith: .failure, observing: [\.standardErrorContent]) {
@@ -81,7 +42,7 @@ struct CrashTest {
             _ = late.count(characters: "a")
             late.enableDefaultImplementation(TestedProtocolStub())
         })
-        #expect(String(decoding: result.standardErrorContent, as: UTF8.self).contains("Enabling the default implementation is not allowed after the mock's first stub or call"))
+        #expect(String(decoding: result.standardErrorContent, as: UTF8.self).contains("Enabling default stub implementation is not allowed after the mock has been called"))
     }
 
     @Test
@@ -181,7 +142,7 @@ struct CrashTest {
             mock.noReturn()
             mock.enableDefaultImplementation(TestedProtocolStub())
         })
-        #expect(String(decoding: result.standardErrorContent, as: UTF8.self).contains("Enabling the default implementation is not allowed after the mock's first stub or call"))
+        #expect(String(decoding: result.standardErrorContent, as: UTF8.self).contains("Enabling default stub implementation is not allowed after the mock has been called"))
     }
 
 }

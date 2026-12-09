@@ -19,12 +19,65 @@ struct MockSetupTest {
         #expect(mock.count(characters: "b") == 0)
     }
 
+    /// As in Cuckoo 2, stubs may come before the spy: only recorded calls close the setup.
+    @Test
+    func superclassSpyAfterAStubIsAllowed() {
+        let mock = MockTestedClass()
+        stub(mock) { stub in
+            when(stub.count(characters: "a")).thenReturn(42)
+        }
+        mock.enableSuperclassSpy()
+
+        #expect(mock.count(characters: "a") == 42)
+        #expect(mock.count(characters: "abc") == 3)
+    }
+
+    /// `reset` clears the recorded calls, so the spy can be enabled again afterwards, as in Cuckoo 2.
+    @Test
+    func superclassSpyAfterResetIsAllowed() {
+        let mock = MockTestedClass()
+        stub(mock) { stub in
+            when(stub.count(characters: any())).thenReturn(42)
+        }
+        _ = mock.count(characters: "a")
+        reset(mock)
+        mock.enableSuperclassSpy()
+
+        #expect(mock.count(characters: "abc") == 3)
+    }
+
+    /// `clearInvocations` clears the recorded calls too, so the default implementation can be enabled afterwards.
+    @Test
+    func defaultImplementationAfterClearInvocationsIsAllowed() {
+        let mock = MockTestedProtocol()
+        stub(mock) { stub in
+            when(stub.count(characters: any())).thenReturn(42)
+        }
+        _ = mock.count(characters: "a")
+        clearInvocations(mock)
+        clearStubs(mock)
+        mock.enableDefaultImplementation(TestedProtocolStub())
+
+        #expect(mock.count(characters: "b") == 0)
+    }
+
+    /// As in Cuckoo 2, `createMock` takes protocol mocks too, also through a `Mocked` type.
+    @Test
+    func createMockOfAProtocolMock() {
+        let mock = createMock(for: TestedProtocolMocked.self) { _, stub in
+            when(stub.count(characters: any())).thenReturn(7)
+            return MockTestedProtocol()
+        }
+
+        #expect(mock.count(characters: "a") == 7)
+    }
+
     @Test
     func superclassSpyOnAProtocolMockIsAFailureNotACrash() {
-        // `createMock` takes class mocks only, so only a call on the manager reaches this.
+        // `ClassMock` alone has `enableSuperclassSpy()`: a call on the manager, or `createMock`'s builder, reaches this.
         let mock = MockTestedProtocol()
         let failure = TestUtils.catchCuckooFail {
-            mock.cuckooManager.enableSuperclassSpy()
+            mock.cuckoo_manager.enableSuperclassSpy()
         }
 
         #expect(failure?.hasPrefix("A protocol mock has no superclass to spy on.") == true)
@@ -67,4 +120,8 @@ struct MockSetupTest {
         verify(mock).noReturn()
         verifyNoMoreInteractions(mock)
     }
+}
+
+private enum TestedProtocolMocked: Mocked {
+    typealias MockType = MockTestedProtocol
 }

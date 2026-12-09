@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the generator's prebuilt `artifactbundle` (roadmap Phase 5 item 2).
+# Builds the generator's prebuilt `artifactbundle`.
 #
 #   scripts/build-artifactbundle.sh build <parts-dir>
 #       Builds CuckooGenerator in release mode for this machine's platform and puts it in <parts-dir>, with the

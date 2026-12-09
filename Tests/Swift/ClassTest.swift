@@ -29,7 +29,7 @@ struct ClassTest {
         }
         let otherMock = try #require(other)
 
-        #expect(mock.cuckooManager !== otherMock.cuckooManager)
+        #expect(mock.cuckoo_manager !== otherMock.cuckoo_manager)
         #expect(mock.readOnlyProperty == "a")
         verifyNoMoreInteractions(otherMock)
     }
@@ -58,14 +58,14 @@ struct ClassTest {
         let mock = createMock(MockTestedClass.self) { builder, stub in
             task = Task {
                 for await _ in gate {}
-                return MockTestedClass().cuckooManager
+                return MockTestedClass().cuckoo_manager
             }
             return MockTestedClass()
         }
         open.finish()
         let later = await task?.value
 
-        #expect(later.map { $0 !== mock.cuckooManager } == true)
+        #expect(later.map { $0 !== mock.cuckoo_manager } == true)
     }
 
     @Test
@@ -332,9 +332,9 @@ struct ClassTest {
         mock.functionImplicit(param: "Implicits are obsolete.")
 
         verify(mock).function(param: any())
-        _ = verify(mock).clashingFunction(param1: notNil(), param2: "Henlo Fren") as Cuckoo.VerifiedCall<(Int?, String), Void>
-        _ = verify(mock).clashingFunction(param1: isNil(), param2: "Henlo Fren") as Cuckoo.VerifiedCall<(Int?, String), Void>
-        _ = verify(mock).clashingFunction(param1: 42, param2: "What's the question?") as Cuckoo.VerifiedCall<(Int, String?), Void>
+        _ = verify(mock).clashingFunction(param1: notNil(), param2: "Henlo Fren") as Cuckoo.__DoNotUse<(Int?, String), Void>
+        _ = verify(mock).clashingFunction(param1: isNil(), param2: "Henlo Fren") as Cuckoo.__DoNotUse<(Int?, String), Void>
+        _ = verify(mock).clashingFunction(param1: 42, param2: "What's the question?") as Cuckoo.__DoNotUse<(Int, String?), Void>
         verify(mock).implicitOptionalProperty.get()
         verify(mock).implicitOptionalProperty.set(any())
         verify(mock).functionImplicit(param: any())
@@ -560,6 +560,7 @@ struct ClassTest {
         #expect(String(describing: type(of: mock.doublySo)) == String(describing: type(of: original.doublySo)))
         #expect(String(describing: type(of: mock.negative)) == String(describing: type(of: original.negative)))
         #expect(String(describing: type(of: mock.zero)) == String(describing: type(of: original.zero)))
+        #expect(String(describing: type(of: mock.genericClass)) == String(describing: type(of: original.genericClass)))
         #expect(String(describing: type(of: mock.genericClassAs)) == String(describing: type(of: original.genericClassAs)))
         #expect(String(describing: type(of: mock.array)) == String(describing: type(of: original.array)))
         #expect(String(describing: type(of: mock.boolNo)) == String(describing: type(of: original.boolNo)))

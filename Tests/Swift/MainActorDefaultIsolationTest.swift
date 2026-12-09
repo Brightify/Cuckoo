@@ -1,3 +1,5 @@
+// Default isolation needs Swift 6.2.
+#if compiler(>=6.2) && !CUCKOO_LEGACY_CONCURRENCY
 import Testing
 import Cuckoo
 @testable import CuckooMocks
@@ -80,3 +82,4 @@ struct MainActorDefaultIsolationTests {
         mock.describe() + String(mock.own())
     }
 }
+#endif

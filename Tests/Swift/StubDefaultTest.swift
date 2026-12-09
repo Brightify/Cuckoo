@@ -105,7 +105,7 @@ struct StubDefaultTest {
         let log = FailureLog()
         let mock = MockAssembly()
         var configuration = log.configuration
-        configuration.defaultValues.register(for: (any Part).self) { NamedPart(name: "registered") }
+        configuration.defaultValues.register(forType: (any Part).self) { NamedPart(name: "registered") }
 
         CuckooConfiguration.$current.withValue(configuration) {
             #expect(mock.spare().name == "registered")
@@ -114,9 +114,10 @@ struct StubDefaultTest {
         #expect(log.all.count == 2)
     }
 
+    #if compiler(>=6.1)
     @Test(.cuckoo(defaultValues: {
         var values = DefaultValues()
-        values.register(for: (any Part).self) { NamedPart(name: "trait") }
+        values.register(forType: (any Part).self) { NamedPart(name: "trait") }
         return values
     }()))
     func aDefaultFromTheTraitWinsToo() {
@@ -128,6 +129,7 @@ struct StubDefaultTest {
         }
         #expect(log.all.count == 1)
     }
+    #endif
 
     @Test
     func aStubbedCallReturnsItsStubbedValue() {
@@ -179,7 +181,7 @@ struct StubDefaultTest {
         #expect(WorkbenchStub().part() is PartStub)
 
         var configuration = CuckooConfiguration.current
-        configuration.defaultValues.register(for: (any Part).self) { NamedPart(name: "registered") }
+        configuration.defaultValues.register(forType: (any Part).self) { NamedPart(name: "registered") }
         CuckooConfiguration.$current.withValue(configuration) {
             #expect(assembly.spare().name == "registered")
         }

@@ -1,4 +1,4 @@
-/// A generated mock's verification proxy, which ``verify(_:_:fileID:filePath:line:column:)->M.CuckooVerification``
+/// A generated mock's verification proxy, which ``verify(_:_:file:fileID:filePath:line:column:)->M.Verification``
 /// returns. It has one verifying member per mocked member.
 public protocol VerificationProxy {
     /// Creates the proxy that checks the calls `manager` recorded against `callMatcher`.

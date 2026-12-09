@@ -31,9 +31,10 @@ struct GeneratorOptionsTests {
         #expect(occurrences(of: "func base()", in: output) == 2 * occurrences(of: "func derived()", in: output))
     }
 
-    /// A removed option gets the unknown-key warning, so a Cuckoofile that still sets one says so.
-    @Test(arguments: ["enableInheritance = false", "glob = false", "omitHeaders = true"])
-    func removedOptionsAreUnknownKeys(option: String) {
+    /// Cuckoo 2's options are read without a warning: `enableInheritance` too, though mocks always override inherited
+    /// members.
+    @Test(arguments: ["enableInheritance = false", "enableInheritance = true", "glob = false", "omitHeaders = true"])
+    func cuckoo2OptionsAreKnownKeys(option: String) {
         let warnings = Cuckoofile.warnings(for: """
             [modules.App]
             sources = ["App.swift"]
@@ -41,8 +42,62 @@ struct GeneratorOptionsTests {
             [modules.App.options]
             \(option)
             """)
-        let key = String(option.prefix { $0 != " " })
-        #expect(warnings.contains { $0.hasPrefix("The Cuckoofile key 'modules.App.options.\(key)' isn't one Cuckoo reads") })
+        #expect(warnings.isEmpty)
+    }
+
+    @Test
+    func enableInheritanceDoesntChangeTheMocks() async throws {
+        let source = "protocol Base {\n    func base()\n}\nprotocol Derived: Base {\n    func derived()\n}"
+        #expect(try await generate(source: source, options: "enableInheritance = false") == generate(source: source))
+    }
+
+    @Test
+    func omitHeadersLeavesOutTheFileComment() async throws {
+        let source = "protocol Service {}"
+        #expect(try await generate(source: source).contains("// MARK: - Mocks generated from file: 'Source.swift'"))
+        let output = try await generate(source: source, options: "omitHeaders = true")
+        #expect(!output.contains("Mocks generated from file"))
+        #expect(output.contains("class MockService"))
+    }
+
+    /// With `glob = false`, a source is a path: a file whose name has a glob character is found as it's written,
+    /// and a pattern matches nothing.
+    @Test
+    func globFalseTakesSourcesAsPaths() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "CuckooNoGlob-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try "protocol Bracketed {}".write(to: directory.appending(path: "Service[v2].swift"), atomically: true, encoding: .utf8)
+        try "protocol Plain {}".write(to: directory.appending(path: "Plain.swift"), atomically: true, encoding: .utf8)
+        func module(glob: Bool) throws -> Module {
+            try #require(try Cuckoofile.modules(
+                from: """
+                    [modules.App]
+                    sources = ["Service[v2].swift", "*.swift"]
+                    output = "Mocks.swift"
+
+                    [modules.App.options]
+                    glob = \(glob)
+                    """,
+                configurationPath: Path(directory.appending(path: "Cuckoofile.toml").path(percentEncoded: false)),
+                overriddenOutput: nil,
+                requestedModuleName: nil
+            ).first)
+        }
+
+        let paths = try module(glob: false)
+        #expect(paths.options.glob == false)
+        let (sources, warnings) = Generator.expandSources(of: paths)
+        #expect(sources.flatMap(\.files).map(\.fileName) == ["Service[v2].swift"])
+        #expect(warnings.count == 1)
+        #expect(warnings.first?.hasSuffix("*.swift' of module App doesn't exist.") == true)
+        let output = try await Generator.generate(for: paths, singleFileOutput: true, verbose: false).map(\.contents).joined()
+        #expect(output.contains("class MockBracketed"))
+        #expect(!output.contains("MockPlain"))
+
+        // As globs, `[v2]` is a character class, so only `*.swift` finds the file, with the other one.
+        let globs = try module(glob: true)
+        #expect(Set(Generator.expandSources(of: globs).sources.flatMap(\.files).map(\.fileName)) == ["Service[v2].swift", "Plain.swift"])
     }
 
     @Test
@@ -89,7 +144,7 @@ struct GeneratorOptionsTests {
         #expect(output.contains("final class FakeServiceDouble: Service,"))
         #expect(output.contains("actor FakeStoreDouble: Store,"))
         #expect(output.contains("typealias __CuckooSelf = FakeServiceDouble"))
-        #expect(output.contains("cuckooManager.createStub(for: FakeServiceDouble.self,"))
+        #expect(output.contains("cuckoo_manager.createStub(for: FakeServiceDouble.self,"))
         #expect(output.contains("final class ServiceStub: Service"))
         #expect(!output.contains("MockService"))
         #expect(!output.contains("MockStore"))

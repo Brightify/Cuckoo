@@ -1,6 +1,6 @@
 # The runtime test suite's mocks. `CuckooPlugin` generates one file per dependency of the `CuckooMocks` target,
-# from the module here with the same name, so keep the names in step with Package.swift. The test-only
-# `CuckooSingleFileTestPlugin` generates every module into one file for `CuckooSingleFileMocks`.
+# from the module here with the same name, so keep the names in step with Package.swift.
+# `CuckooPluginSingleFile` generates every module into one file for `CuckooSingleFileMocks`.
 
 [modules.CuckooTestSources]
 imports = ["Foundation"]

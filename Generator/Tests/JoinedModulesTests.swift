@@ -2,8 +2,7 @@ import Foundation
 import Testing
 @testable import CuckooGenerator
 
-/// Modules with the same output file, as every module has under the runtime suite's single-file test plugin, are
-/// joined into it:
+/// Modules with the same output file, as every module has under `CuckooPluginSingleFile`, are joined into it:
 /// all their mocks, with the imports of all of them once, at the top.
 @Suite
 struct JoinedModulesTests {
@@ -87,6 +86,36 @@ struct JoinedModulesTests {
         }
         #expect(try mock("AppService", until: "class AppServiceStub").contains("func fetch() -> Int"))
         #expect(try mock("AppBase", until: "class AppBaseStub").contains("override func work() -> Int"))
+    }
+
+    /// A module with no files, such as a Cuckoo 2 placeholder entry, adds none of its imports: the test target may not
+    /// see the modules it names.
+    @Test
+    func aModuleWithoutFilesAddsNoImports() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "CuckooJoinedEmpty-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appending(path: "App/Screen.swift")
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try "protocol Screen {\n    func show()\n}\n".write(to: url, atomically: true, encoding: .utf8)
+        let modules = try Cuckoofile.modules(
+            from: """
+                [modules.App]
+                testableImports = ["Cuckoo", "App"]
+                sources = { App = ["App/*.swift"] }
+
+                [modules.Unseen]
+                imports = ["Unseen"]
+                testableImports = ["Cuckoo", "UnseenSources"]
+                sources = []
+                """,
+            configurationPath: Path(directory.appending(path: "Cuckoofile.toml").path(percentEncoded: false)),
+            overriddenOutput: "/derived/GeneratedMocks.swift",
+            requestedModuleName: nil
+        )
+        let output = try await Generator.generateJoined(for: modules, verbose: false)
+
+        #expect(output.contains("class MockScreen"))
+        #expect(!output.contains("Unseen"))
     }
 
 }

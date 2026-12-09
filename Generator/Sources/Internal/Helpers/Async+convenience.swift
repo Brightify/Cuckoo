@@ -45,7 +45,8 @@ extension Sequence where Element: Sendable {
         // A task group automatically waits for all of its
         // sub-tasks to complete, while also performing those
         // tasks in parallel:
-        await withDiscardingTaskGroup { group in
+        // A discarding group would need macOS 14.
+        await withTaskGroup(of: Void.self) { group in
             for element in self {
                 group.addTask {
                     await operation(element)

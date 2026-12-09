@@ -2,8 +2,8 @@
 ///
 /// The block receives the mock's stubbing proxy: `stub(mock) { stub in when(stub.greet(any())).thenReturn("Hi") }`.
 /// Call it as often as needed; a newer stub of the same call takes precedence over older ones.
-public func stub<M: Mock>(_ mock: M, block: (M.CuckooStubbing) -> Void) {
-    block(mock.cuckooStubbingProxy())
+public func stub<M: Mock>(_ mock: M, block: (M.Stubbing) -> Void) {
+    block(mock.getStubbingProxy())
 }
 
 /// Names the member being stubbed inside a ``stub(_:block:)-(M,_)`` block, as in
@@ -18,36 +18,36 @@ public func when<F: BaseStubFunctionTrait>(_ function: F) -> F {
 ///
 /// `callMatcher` says how many matching calls are expected, `times(1)` by default. A failed check reports where
 /// `verify` was called, and lists the member's actual calls.
-public func verify<M: Mock>(_ mock: M, _ callMatcher: CallMatcher = times(1), fileID: String = #fileID, filePath: StaticString = #filePath, line: Int = #line, column: Int = #column) -> M.CuckooVerification {
-    return mock.cuckooVerificationProxy(callMatcher, sourceLocation: (fileID, filePath, line, column))
+public func verify<M: Mock>(_ mock: M, _ callMatcher: CallMatcher = times(1), file: StaticString = #filePath, fileID: String = #fileID, filePath: String = #filePath, line: Int = #line, column: Int = #column) -> M.Verification {
+    return mock.getVerificationProxy(callMatcher, sourceLocation: (fileID, file, line, column))
 }
 
 /// Clears the stubs and the recorded calls of `mocks`.
 ///
 /// It runs from any isolation, for a mock of a global-actor type too: unlike
-/// ``verifyNoMoreInteractions(_:fileID:filePath:line:column:isolation:)-(Mock...,_,_,_,_,_)``, it reads none of the
+/// ``verifyNoMoreInteractions(_:file:fileID:filePath:line:column:isolation:)-(Mock...,_,_,_,_,_,_)``, it reads none of the
 /// recorded arguments. It releases them, and the stubs, where it's called.
-public func reset(_ mocks: any Mock...) {
+public func reset(_ mocks: any HasMockManager...) {
     mocks.forEach { mock in
-        mock.cuckooManager.reset()
+        mock.cuckoo_manager.reset()
     }
 }
 
 /// Clears the stubs of `mocks`, keeping their recorded calls. The mocks may be of different types.
 ///
-/// Like ``reset(_:)-(Mock...)``, it runs from any isolation, and releases the stubs where it's called.
+/// Like ``reset(_:)-(HasMockManager...)``, it runs from any isolation, and releases the stubs where it's called.
 public func clearStubs(_ mocks: any Mock...) {
     mocks.forEach { mock in
-        mock.cuckooManager.clearStubs()
+        mock.cuckoo_manager.clearStubs()
     }
 }
 
 /// Clears the recorded calls of `mocks`, keeping their stubs. The mocks may be of different types.
 ///
-/// Like ``reset(_:)-(Mock...)``, it runs from any isolation, and releases the recorded arguments where it's called.
+/// Like ``reset(_:)-(HasMockManager...)``, it runs from any isolation, and releases the recorded arguments where it's called.
 public func clearInvocations(_ mocks: any Mock...) {
     mocks.forEach { mock in
-        mock.cuckooManager.clearInvocations()
+        mock.cuckoo_manager.clearInvocations()
     }
 }
 
@@ -60,37 +60,38 @@ public func clearInvocations(_ mocks: any Mock...) {
 /// it on. The main actor is recognized on the main thread either way.
 public func verifyNoMoreInteractions(
     _ mocks: any Mock...,
+    file: StaticString = #filePath,
     fileID: String = #fileID,
-    filePath: StaticString = #filePath,
+    filePath: String = #filePath,
     line: Int = #line,
     column: Int = #column,
     isolation: isolated (any Actor)? = #isolation
 ) {
     mocks.forEach { mock in
-        mock.cuckooManager.verifyNoMoreInteractions(
-            (fileID, filePath, line, column),
+        mock.cuckoo_manager.verifyNoMoreInteractions(
+            (fileID, file, line, column),
             mockType: type(of: mock),
-            globalActor: type(of: mock).cuckooGlobalActor,
+            globalActor: type(of: mock).cuckoo_globalActor,
             caller: isolation
         )
     }
 }
 
 /// Stubs a mock type's static or class members, in the current ``StaticStubs`` scope: `stub(MockClock.self) { stub in … }`.
-public func stub<M: StaticMock>(_ type: M.Type, block: (M.CuckooStaticStubbing) -> Void) {
-    block(M.CuckooStaticStubbing(manager: M.cuckooStaticManager))
+public func stub<M: StaticMock>(_ type: M.Type, block: (M.StaticStubbing) -> Void) {
+    block(M.StaticStubbing(manager: M.cuckoo_staticManager))
 }
 
 /// Returns a proxy that checks the calls a mock type's static or class members received, in the current
 /// ``StaticStubs`` scope.
-public func verify<M: StaticMock>(_ type: M.Type, _ callMatcher: CallMatcher = times(1), fileID: String = #fileID, filePath: StaticString = #filePath, line: Int = #line, column: Int = #column) -> M.CuckooStaticVerification {
-    M.CuckooStaticVerification(manager: M.cuckooStaticManager, callMatcher: callMatcher, sourceLocation: (fileID, filePath, line, column))
+public func verify<M: StaticMock>(_ type: M.Type, _ callMatcher: CallMatcher = times(1), file: StaticString = #filePath, fileID: String = #fileID, filePath: String = #filePath, line: Int = #line, column: Int = #column) -> M.StaticVerification {
+    M.StaticVerification(manager: M.cuckoo_staticManager, callMatcher: callMatcher, sourceLocation: (fileID, file, line, column))
 }
 
 /// Clears the stubs and recorded calls of mock types' static members, in the current ``StaticStubs`` scope.
 public func reset(_ types: any StaticMock.Type...) {
     types.forEach { type in
-        type.cuckooStaticManager.reset()
+        type.cuckoo_staticManager.reset()
     }
 }
 
@@ -98,7 +99,7 @@ public func reset(_ types: any StaticMock.Type...) {
 /// scope.
 public func clearStubs(_ types: any StaticMock.Type...) {
     types.forEach { type in
-        type.cuckooStaticManager.clearStubs()
+        type.cuckoo_staticManager.clearStubs()
     }
 }
 
@@ -106,7 +107,7 @@ public func clearStubs(_ types: any StaticMock.Type...) {
 /// scope.
 public func clearInvocations(_ types: any StaticMock.Type...) {
     types.forEach { type in
-        type.cuckooStaticManager.clearInvocations()
+        type.cuckoo_staticManager.clearInvocations()
     }
 }
 
@@ -114,17 +115,18 @@ public func clearInvocations(_ types: any StaticMock.Type...) {
 /// ``StaticStubs`` scope. Like the instance form, a global-actor mock type is checked only on its actor.
 public func verifyNoMoreInteractions(
     _ types: any StaticMock.Type...,
+    file: StaticString = #filePath,
     fileID: String = #fileID,
-    filePath: StaticString = #filePath,
+    filePath: String = #filePath,
     line: Int = #line,
     column: Int = #column,
     isolation: isolated (any Actor)? = #isolation
 ) {
     types.forEach { type in
-        type.cuckooStaticManager.verifyNoMoreInteractions(
-            (fileID, filePath, line, column),
+        type.cuckoo_staticManager.verifyNoMoreInteractions(
+            (fileID, file, line, column),
             mockType: type,
-            globalActor: type.cuckooGlobalActor,
+            globalActor: type.cuckoo_globalActor,
             caller: isolation
         )
     }

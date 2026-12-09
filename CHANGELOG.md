@@ -1,5 +1,68 @@
 # Changelog
 
+## Unreleased
+
+Compatibility with Cuckoo 2.4.0: its API names, Cuckoofile and build plugins keep working with the same meaning, and
+Cuckoo 3 supports Swift 6.0 and iOS 16 again.
+
+### Added
+- Swift 6.0 and 6.1 (Xcode 16), and iOS 16, macOS 13, tvOS 16 and watchOS 9. Before Swift 6.2 the plugins have the
+  generator write mocks without `nonisolated(nonsending)` and `nonisolated` types and conformances, which older
+  compilers don't have; run by hand, the generator takes `--swift-version`. The `.cuckoo()` trait needs Swift 6.1,
+  and `defaultIsolation` Swift 6.2. swift-syntax `600.0.0..<605.0.0`; a generator built with 600 or 601 writes the
+  mocks for compilers before 6.2.
+- Cuckoo 2's names, back as they were: `cuckoo_manager`, `cuckoo_hasSuperclass`, `MocksType`, `Stubbing`,
+  `Verification`, `getStubbingProxy()`, `getVerificationProxy(_:sourceLocation:)`, `HasMockManager`,
+  `HasSuperclass`, `__DoNotUse`, `Matchable`, `OptionalMatchable`, `wrap(matchable:mapping:)`,
+  `StubFunctionThenThrowingTrait`, `MockManager.enableDefaultStubImplementation()`, the `file:` argument of `verify`
+  and `verifyNoMoreInteractions`, `DefaultValueRegistry.register(value:forType:)`, `thenReturn(inOrder:)`,
+  `hasLength(inRange:inclusive:)`, `anyInt()`, `anyString()`, `anyClosure()`, `anyThrowingClosure()`,
+  `anyOptionalThrowingClosure()`, `equal(to:)` of an object that isn't `Equatable`, `Mocked` and
+  `createMock(for:configuration:)`. 3.0's betas named them otherwise. Static mocks use `StaticStubbing`,
+  `StaticVerification`, `cuckoo_staticManager` and `cuckoo_globalActor`, as the betas before 3.0.0-beta.5 did.
+- `MockManager.fail` again takes every failure once assigned, behind a lock. A `.cuckoo()` configuration's
+  failure handler still takes precedence in its scope.
+- `createMock` takes protocol mocks again.
+- The build plugins `CuckooPluginModular`, Cuckoo 2's name for `CuckooPlugin`, and `CuckooPluginSingleFile`, which
+  generates every Cuckoofile entry into one `GeneratedMocks.swift`, as in Cuckoo 2, in packages and Xcode projects.
+- The `CuckooGenerator` executable product, wherever the generator builds from source (a release's manifest uses the
+  prebuilt generator, which a product can't name).
+- The Cuckoofile options `glob` (`false` takes `sources` as paths) and `omitHeaders` (leaves out each file's header
+  comment) work again, and `enableInheritance` is accepted without a warning.
+- The `xcodeproj` table works again, without the XcodeProj dependency: in an Xcode project, the build plugins read
+  the Swift files of its `target`, synchronized folders included, and pass them to the generator with the new
+  `--xcodeproj-source` (or `--xcodeproj-sources-list`) option, which mocks them along with `sources`. A `path` to
+  another project, a package, or a run by hand gets a warning, and the entry mocks its `sources` alone.
+
+### Changed
+- `enableSuperclassSpy()` and `enableDefaultImplementation(_:)` work while the mock has no recorded calls, as in
+  Cuckoo 2: after stubs, and again after `reset` or `clearInvocations`.
+- `verify` counts a generic member's matching calls whatever they returned, as in Cuckoo 2; `with(returnType:)` only
+  names the type. An optional property's verified getter is `__DoNotUse<Void, T>` again.
+- `register(forType:factory:)` replaces `register(for:factory:)`, after Cuckoo 2's `register(value:forType:)`, on
+  `DefaultValueRegistry` and `DefaultValues`.
+
+- A property without a type annotation is mocked again when initialized by any type's call, as Cuckoo 2 did:
+  `var retries = Retries(3)`, `Outer.Inner()`, `Box<Int>()`, `Date()`, `URL(fileURLWithPath: path)` or
+  `[String]()`. 3.0.0-beta.6 mocked only the standard library's. The generator still warns and skips a call that may
+  not make the type it names, which Cuckoo 2 mocked into code that didn't compile: a failable initializer of the
+  sources, an enum's `init(rawValue:)`, a known failable one such as `URL(string:)` or `Int(text)`, an enum case such
+  as `Shape.Circle(3)`, or a factory such as `Factory.make()`.
+- `enableInheritance = false` has no effect: mocks always override inherited members, as its default did.
+- An `xcodeproj` table now finds its target's files. Cuckoo 2 resolved the project's paths inside the `.xcodeproj`
+  bundle and silently dropped the files it didn't find there, which were most of them, so an entry may now mock more
+  types; list the ones it shouldn't in `exclude`.
+- In an Xcode project, a test target using `CuckooPlugin` without a Cuckoofile entry it generates, or whose entry lists
+  no files, gets a build warning instead of failing the build, as Cuckoo 2's `CuckooPluginModular` generated nothing.
+- With every module in one run, as `CuckooPluginSingleFile` does, a module without `sources` or `xcodeproj` mocks
+  only the files of the test target's dependency with its name, where Cuckoo 2 mocked nothing.
+
+### Removed
+- 3.0's beta names for the above: `cuckooManager`, `CuckooMocksType`, `CuckooStubbing`, `CuckooVerification`,
+  `cuckooStubbingProxy()`, `VerifiedCall`, `_Matchable`, `__cuckooWrap`, `thenReturn(contentsOf:)`, `hasLength(in:)`,
+  `register(_:for:)`, `MockManager.enableDefaultImplementation()` and their static counterparts. `SourceLocation` is
+  still `CuckooSourceLocation`: Cuckoo 2's name clashes with Swift Testing's, so it's a fix-it.
+
 ## 3.0.0-beta.6
 
 Fixes from three independent reviews of the whole codebase, and the last API decisions before 3.0.0: an unstubbed
@@ -13,7 +76,7 @@ a build-provenance attestation. Breaking changes are listed first; the
 To try it:
 
 ```swift
-.package(url: "https://github.com/nmcc24/Cuckoo.git", exact: "3.0.0-beta.6"),
+.package(url: "https://github.com/Brightify/Cuckoo.git", exact: "3.0.0-beta.6"),
 ```
 
 ### Breaking changes
@@ -272,7 +335,7 @@ To try it:
 - The build plugin warns when the Cuckoofile entry named after a SwiftPM test target has no `sources` and the target
   depends on no target of its own package: the entry mocked nothing, silently. Xcode's plugin already failed for it.
 - A release's `CuckooGenerator.artifactbundle.zip` carries a build-provenance attestation:
-  `gh attestation verify CuckooGenerator.artifactbundle.zip --repo nmcc24/Cuckoo` checks that the release workflow
+  `gh attestation verify CuckooGenerator.artifactbundle.zip --repo Brightify/Cuckoo` checks that the release workflow
   built it. A release's tag is pushed only once the release and its zip are ready.
 - Documentation: an entry with `sources` regenerates on any change; a file outside the package or project that a
   `sources` pattern reaches isn't a build input; a release tag's commit uses the prebuilt generator; CI runs the
@@ -309,7 +372,7 @@ instead of breaking the build. The Cuckoo 2 shims, the `any*`-typed matchers and
 To try it:
 
 ```swift
-.package(url: "https://github.com/nmcc24/Cuckoo.git", exact: "3.0.0-beta.5"),
+.package(url: "https://github.com/Brightify/Cuckoo.git", exact: "3.0.0-beta.5"),
 ```
 
 ### Breaking changes
@@ -583,7 +646,7 @@ covers moving from Cuckoo 2.
 To try it:
 
 ```swift
-.package(url: "https://github.com/nmcc24/Cuckoo.git", exact: "3.0.0-beta.4"),
+.package(url: "https://github.com/Brightify/Cuckoo.git", exact: "3.0.0-beta.4"),
 ```
 
 ### Changed
@@ -625,7 +688,7 @@ your own `Matchable` conformances in favour of `equal(to:)`. The
 To try it:
 
 ```swift
-.package(url: "https://github.com/nmcc24/Cuckoo.git", exact: "3.0.0-beta.3"),
+.package(url: "https://github.com/Brightify/Cuckoo.git", exact: "3.0.0-beta.3"),
 ```
 
 ### Changed
@@ -650,7 +713,7 @@ The rest of the code audit's fixes: runtime and generator bugs, tighter tests, a
 To try it:
 
 ```swift
-.package(url: "https://github.com/nmcc24/Cuckoo.git", exact: "3.0.0-beta.2"),
+.package(url: "https://github.com/Brightify/Cuckoo.git", exact: "3.0.0-beta.2"),
 ```
 
 ### Changed
@@ -695,7 +758,7 @@ generator runs as a prebuilt binary from one build plugin. This beta adds fixes 
 To try it:
 
 ```swift
-.package(url: "https://github.com/nmcc24/Cuckoo.git", exact: "3.0.0-beta.1"),
+.package(url: "https://github.com/Brightify/Cuckoo.git", exact: "3.0.0-beta.1"),
 ```
 
 ### Requirements

@@ -47,11 +47,14 @@ requirement, since the Objective-C runtime dispatches it; otherwise it keeps the
 `@objcMembers` class's extension members are `@objc` only when Objective-C can represent their types, which the
 generator can't tell from the sources, so they're kept too: write `@objc` on one to mock it.
 
-A stored property without a type annotation is mocked only when its initializer settles its type from the text
-alone: a literal, as `0` or `["a"]`, a cast, as `0 as Float`, or a call of a standard-library type, as `String(3)` or
-`Set<Int>()`. Any other type's call, as `Retries(3)`, may be a failable initializer, a factory or an enum case, so
-such a property needs a type annotation to be mocked; the generator warns for each one it skips. So does a generic
-type without its arguments, as `Task { … }` or `var items: Array = [1]`.
+A stored property without a type annotation is mocked with the type its initializer names: a literal, as `0` or
+`["a"]`, a cast, as `0 as Float`, or a call of a type, as `Retries(3)`, `Outer.Inner()`, `Set<Int>()` or `[String]()`.
+A call that may not make the type it names isn't read as that type: a failable initializer the sources declare, an
+enum's `init(rawValue:)`, a known failable one such as `URL(string:)` or `Int(text)`, an enum case such as
+`Shape.Circle(3)`, or a function, as `Factory.make()`. Such a property needs a type annotation to be mocked, as does
+a generic type without its arguments, `Task { … }` or `var items: Array = [1]`; the generator warns for each one it
+skips. A failable initializer of another module that the generator doesn't know gives a mock that doesn't compile:
+annotate that property's type.
 
 Two overloads whose matchers take the same types can't both be mocked, as `f(_: [Int])` and `f(_: Int...)`, or
 `f(_: Int)` and `f(_: inout Int)`: their stubbing members would be the same, so the mock doesn't compile. Rename
@@ -82,7 +85,7 @@ generator doesn't read, can't pass its isolation on; state it on the protocol yo
 Verifying reads the arguments a mock recorded, so it runs where the mock does. The verification proxy of a
 `@MainActor` mock is `@MainActor`, and so is the proxy of a mock of another global actor: verify such a mock from a
 test on that actor, or inside `await MainActor.run { }`. Otherwise a test could read an argument while the mock's
-actor still changes it, while the code under test is still running. ``verifyNoMoreInteractions(_:fileID:filePath:line:column:isolation:)-(Mock...,_,_,_,_,_)`` takes
+actor still changes it, while the code under test is still running. ``verifyNoMoreInteractions(_:file:fileID:filePath:line:column:isolation:)-(Mock...,_,_,_,_,_,_)`` takes
 mocks of any isolation, so it checks at run time: called off a mock's global actor, it records a failure instead
 of reading that mock's calls. The compiler can't check an `actor` mock this way, since its proxy would need `await`
 on every `verify`: don't verify an actor mock while a call to it may still be running.
@@ -108,7 +111,7 @@ stub(greeter) { stub in
 }
 ```
 
-- `thenReturn(_:_:)` returns its values one per call; the last one repeats. `thenReturn(contentsOf:)` takes them
+- `thenReturn(_:_:)` returns its values one per call; the last one repeats. `thenReturn(inOrder:)` takes them
   as an array built at run time, which must not be empty.
 - `then(_:)` runs a closure with the call's arguments and returns its result.
 - `thenThrow(_:_:)` throws, for members that throw.
@@ -152,7 +155,7 @@ A mocked type with a member named `async` of its own keeps that name, and its pr
 for the overloads. There the two are told apart as a call of the method tells them apart, by `await`:
 
 ```swift
-when(await loader.cuckooStubbingProxy().value()).thenReturn(2) // func value() async -> Int
+when(await loader.getStubbingProxy().value()).thenReturn(2) // func value() async -> Int
 await verify(loader).value()                                   // the async overload
 ```
 
@@ -212,20 +215,20 @@ the type the member returns: `(any Engine).self` for a protocol.
 ```swift
 @Test(.cuckoo(defaultValues: {
     var values = DefaultValues()
-    values.register(User.guest)
+    values.register(value: User.guest)
     return values
 }()))
 func showsTheGuest() { … }
 ```
 
 A type that isn't `Sendable`, such as a class, registers a factory instead, which makes a new value for each
-call: `values.register(for: Canvas.self) { Canvas() }`.
+call: `values.register(forType: Canvas.self) { Canvas() }`.
 
 A mock keeps the default values of the scope it was created in, so an unstubbed call from a `Task.detached` or a
 dispatch queue, which don't see the trait, still gets them. They also fill in for the types an inner scope doesn't
 register: the call's scope wins only for the types it has a value for.
 
-``DefaultValueRegistry/register(_:for:)`` registers a value for every test instead, which tests running in
+``DefaultValueRegistry/register(value:forType:)`` registers a value for every test instead, which tests running in
 parallel all see. Prefer the trait.
 
 ### Default implementations and spies
@@ -306,7 +309,7 @@ another module, such as `Equatable`'s `==`, aren't mocked, like any member the g
 
 ### Verify calls
 
-``verify(_:_:fileID:filePath:line:column:)->M.CuckooVerification`` checks that the mock received a call, once unless
+``verify(_:_:file:fileID:filePath:line:column:)->M.Verification`` checks that the mock received a call, once unless
 a call matcher says otherwise:
 
 ```swift
@@ -319,10 +322,10 @@ verifyNoMoreInteractions(greeter)
 ```
 
 A failed `verify` lists the calls the member received, each with the first argument that didn't match, or every
-call the mock received if the member had none. ``verifyNoMoreInteractions(_:fileID:filePath:line:column:isolation:)-(Mock...,_,_,_,_,_)``
+call the mock received if the member had none. ``verifyNoMoreInteractions(_:file:fileID:filePath:line:column:isolation:)-(Mock...,_,_,_,_,_,_)``
 fails if the mock received a call no `verify` checked.
 
-A generic member whose type comes only from its return value needs the type spelled out, on the ``VerifiedCall``
+A generic member whose type comes only from its return value needs the type spelled out, on the `__DoNotUse`
 that `verify` returns:
 
 ```swift
@@ -379,7 +382,7 @@ stubbed call returns. Call such a closure from the stub's `then` closure instead
 
 ### Reset a mock
 
-- ``reset(_:)-(Mock...)`` clears a mock's stubs and recorded calls. A default implementation or superclass spy
+- ``reset(_:)-(HasMockManager...)`` clears a mock's stubs and recorded calls. A default implementation or superclass spy
   stays, and can't be enabled afterwards.
 - ``clearStubs(_:)-(Mock...)`` clears only the stubs.
 - ``clearInvocations(_:)-(Mock...)`` clears only the recorded calls.

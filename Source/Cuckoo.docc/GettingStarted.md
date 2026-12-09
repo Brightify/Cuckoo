@@ -10,9 +10,9 @@ the mocks always match the code.
 
 ### Requirements
 
-- Swift 6.2 or later (Xcode 26 or later). The Swift 6 language mode is recommended; the mocks also compile in
-  the Swift 5 mode, which CI doesn't test.
-- iOS 17, macOS 14, tvOS 17 or watchOS 10, or Linux. CI runs the tests on the macOS and iOS simulator of its
+- Swift 6.0 or later (Xcode 16 or later). The Swift 6 language mode is recommended; the mocks also compile in
+  the Swift 5 mode, which CI doesn't test. The `.cuckoo()` test trait needs Swift 6.1, and `defaultIsolation` Swift 6.2.
+- iOS 16, macOS 13, tvOS 16 or watchOS 9, or Linux. CI runs the tests on the macOS and iOS simulator of its
   Xcode images, the current releases, and builds for tvOS and watchOS; it doesn't run the oldest versions.
 
 ### Add the package
@@ -23,7 +23,7 @@ In `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/nmcc24/Cuckoo.git", exact: "3.0.0-beta.6"),
+    .package(url: "https://github.com/Brightify/Cuckoo.git", exact: "3.0.0-beta.6"),
 ],
 targets: [
     .testTarget(
@@ -33,10 +33,6 @@ targets: [
     ),
 ]
 ```
-
-> Note: The 3.0 betas are published on the fork, `https://github.com/nmcc24/Cuckoo.git`. A version requirement
-> such as `from: "3.0.0"` never picks a pre-release, so name the beta exactly. Once 3.0.0 is out, depend on it
-> with `from: "3.0.0"`.
 
 In an Xcode project, add the package with File > Add Package Dependencies, link the `Cuckoo` library to the test
 target, and add the plugin under the test target's Build Phases > Run Build Tool Plug-ins. Xcode asks you to trust
@@ -49,13 +45,17 @@ that module's name, plus one from the entry named after the test target itself. 
 a change in one module regenerates and recompiles only that module's mocks, and the steps run in parallel. An entry
 that lists its own `sources` is the exception: it may read any file, so a change to any of them regenerates it.
 
+Cuckoo 2's plugins keep their names: `CuckooPluginModular` is `CuckooPlugin` under its old name, and
+`CuckooPluginSingleFile` generates every entry of the Cuckoofile into one file, whatever the test target depends
+on. See <doc:Cuckoofile> for how each picks the entries.
+
 A release's plugin runs a prebuilt generator, on macOS and on Linux (x86_64 and arm64), so your build doesn't compile
 swift-syntax: a release doesn't even declare the generator's dependencies, so its swift-syntax doesn't constrain the
 version your other packages, such as macro packages, resolve. A dependency on a branch, or on a commit other than a
-release tag's, instead builds the generator from source with the plugin, with swift-syntax `602.0.0..<605.0.0`.
+release tag's, instead builds the generator from source with the plugin, with swift-syntax `600.0.0..<605.0.0`.
 
 Each release's zip carries a build-provenance attestation, so
-`gh attestation verify CuckooGenerator.artifactbundle.zip --repo nmcc24/Cuckoo` checks that the release workflow built
+`gh attestation verify CuckooGenerator.artifactbundle.zip --repo Brightify/Cuckoo` checks that the release workflow built
 it.
 
 On Linux the prebuilt generator needs glibc 2.35 or newer: Ubuntu 22.04, Debian 12, RHEL 10 or later. On an older
@@ -76,7 +76,8 @@ With no `sources`, the entry mocks every file of the test target's dependency na
 for every key.
 
 In an Xcode project, Xcode doesn't tell the plugin which of the project's targets a test target depends on, so name
-the entry after the test target and list the files to mock:
+the entry after the test target and list the files to mock, or, as in Cuckoo 2, name the app's target in an
+`xcodeproj` table (see <doc:Cuckoofile>):
 
 ```toml
 [modules.AppTests]
@@ -109,7 +110,7 @@ func welcomesTheUser() {
 ```
 
 A mock declares names of its own for Cuckoo, which all start with `Cuckoo`, `cuckoo` or `__`, such as
-`CuckooStubbing` and `cuckooManager`. Don't give your own declarations such names: they would clash in the mock.
+`Stubbing` and `cuckoo_manager`. Don't give your own declarations such names: they would clash in the mock.
 
 The `.cuckoo()` trait is optional for instance members: it gives the test its own configuration and its own
 registry for static members' stubs. In XCTest, wrap code that uses static members in `withStaticStubs { }`.

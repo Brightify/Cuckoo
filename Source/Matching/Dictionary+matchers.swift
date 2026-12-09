@@ -1,4 +1,4 @@
-extension Dictionary: _Matchable where Value: _Matchable, Value == Value.MatchedType {
+extension Dictionary: Matchable where Value: Matchable, Value == Value.MatchedType {
     /// The arguments it matches: `[Key: Value]`.
     public typealias MatchedType = [Key: Value]
 
@@ -14,8 +14,8 @@ extension Dictionary: _Matchable where Value: _Matchable, Value == Value.Matched
 }
 
 /// Keys must be matchable themselves, as a stand-in for `Sendable`, which a conditional conformance can't require.
-extension Dictionary: _SendableMatchable
-where Key: _SendableMatchable, Value: _SendableMatchable, Value == Value.MatchedType {
+extension Dictionary: SendableMatchable
+where Key: SendableMatchable, Value: SendableMatchable, Value == Value.MatchedType {
     /// Matches a dictionary with the same keys whose values each match the value under the same key.
     public var sendableMatcher: SendableMatcher<[Key: Value]> {
         let matchers = mapValues(\.sendableMatcher)

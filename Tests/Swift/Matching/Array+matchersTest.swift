@@ -233,17 +233,16 @@ struct ArrayMatcherTest {
         #expect(!hasLength(atMost: 0, inclusive: false).matches([]))
     }
 
+    /// As in Cuckoo 2, the bounds count by default, also the upper bound of a half-open range.
     @Test
-    func hasLengthIn() {
-        #expect(!hasLength(in: 1..<3).matches([Int]()))
-        #expect(hasLength(in: 1..<3).matches([1]))
-        #expect(hasLength(in: 1..<3).matches([1, 2]))
-        #expect(!hasLength(in: 1..<3).matches([1, 2, 3]))
+    func hasLengthInRange() {
+        #expect(!hasLength(inRange: 1..<3).matches([Int]()))
+        #expect(hasLength(inRange: 1..<3).matches([1]))
+        #expect(hasLength(inRange: 1..<3).matches([1, 2, 3]))
+        #expect(!hasLength(inRange: 1..<3).matches([1, 2, 3, 4]))
 
-        #expect(hasLength(in: 1...3).matches([1, 2, 3]))
-        #expect(!hasLength(in: 1...3).matches([1, 2, 3, 4]))
-        #expect(hasLength(in: 2...).matches([1, 2, 3, 4]))
-        #expect(!hasLength(in: 2...).matches([1]))
-        #expect(hasLength(in: ..<2).matches([Int]()))
+        #expect(!hasLength(inRange: 1..<3, inclusive: false).matches([1]))
+        #expect(hasLength(inRange: 1..<3, inclusive: false).matches([1, 2]))
+        #expect(!hasLength(inRange: 1..<3, inclusive: false).matches([1, 2, 3]))
     }
 }

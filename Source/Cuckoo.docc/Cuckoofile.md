@@ -25,8 +25,9 @@ defaultIsolation = "MainActor"
 A key Cuckoo doesn't read, such as a misspelled `testableImport` or an option outside the `options` table, is a
 build warning that names the keys Cuckoo knows there.
 
-The name of a module matters with the build plugin. `CuckooPlugin` generates one file per dependency of the test
-target, from the entry with that dependency's module name, plus one from the entry named after the test target.
+The name of a module matters with the build plugin. `CuckooPlugin`, also available under its Cuckoo 2 name
+`CuckooPluginModular`, generates one file per dependency of the test target, from the entry with that dependency's
+module name, plus one from the entry named after the test target.
 A target `My-Core` has the module `My_Core`, so its entry is `[modules.My_Core]`. A
 dependency without an entry gets an empty file, and an entry named after neither isn't generated for that target. A
 target that gets no entry at all is a build warning. To mock files from several modules in one entry, name it after
@@ -36,9 +37,15 @@ that several test targets share.)
 A dependency is a library or executable target the test target depends on directly, or a target of a package product
 it depends on: the dependencies of those dependencies aren't mocked unless an entry lists their `sources`. Xcode
 tells the plugin about a test target's package products, but not about the targets of its own project. So in an
-Xcode project, name the entry after the test target and list its `sources`, as in Cuckoo 2; a test target that uses
-the plugin with no entry it can generate fails with a message saying so, and so does one whose own entry lists no
-`sources`.
+Xcode project, name the entry after the test target and list its `sources`, or its `xcodeproj` target, as in
+Cuckoo 2; a test target that uses the plugin with no entry it can generate gets a build warning saying so, and so
+does one whose own entry lists no files.
+
+`CuckooPluginSingleFile`, Cuckoo 2's other plugin, generates every entry of the Cuckoofile into one file instead,
+whatever their names, as one `output` shared by all of them does when you run the generator yourself. Each entry
+mocks its `sources` and its `xcodeproj` target's files; one with neither mocks the files of the test target's
+dependency with its name. Every test target that uses it compiles every entry's mocks, so it suits a project with
+one test target, or entries that all of them can import.
 
 ### Sources
 
@@ -66,7 +73,7 @@ the plugin with no entry it can generate fails with a message saying so, and so 
   that has the entry's name. The entry named after the test target mocks its dependencies among the package's own
   targets; another package's modules get an entry of their own, or are listed in `sources`. The plugin lists the target's own files, so this follows the target's membership, and
   tells the generator which module the files belong to, as the table form does. An Xcode project's entries list
-  their `sources`. An entry that sets `sources` is regenerated when any source file of the package or Xcode
+  their `sources`, or an `xcodeproj` target. An entry that sets `sources` is regenerated when any source file of the package or Xcode
   project, or of the test target's dependencies, changes, since its patterns may match any of them. A file they
   don't include, such as one in a folder or package outside them that a pattern reaches, isn't an input of the
   build: editing it leaves the mocks stale until another change regenerates them.
@@ -77,35 +84,36 @@ the plugin with no entry it can generate fails with a message saying so, and so 
   knows `MainActor` and the global actors declared in `sources`; a type marked with another one, `@DatabaseActor`,
   gets a mock that isn't isolated to it, with a comment in the mock, and a warning when its name ends in `Actor`,
   unless it's listed here.
+- term `xcodeproj`: An Xcode target whose Swift files to mock along with `sources`, as in Cuckoo 2: its `target`,
+  and optionally a `path`, relative to the Cuckoofile, to the folder of the Xcode project or to its `.xcodeproj`;
+  without one, it's the project next to the Cuckoofile. In an Xcode project, the build plugins read the target's
+  files from Xcode, synchronized folders included, so the entry follows the target's membership. A table without a
+  `target` is an error. Only the plugins in Xcode can read the target, and only in the project they build: a `path`
+  to another project, a package, or running the generator yourself gets a warning, and the entry mocks its
+  `sources` alone.
 
-Cuckoo 2's `xcodeproj` table, which read a target's files from the project, is gone. A Cuckoofile that still has
-one fails with a message that says which `sources` to write instead. Replace it with globs that cover the
-target's folders:
+  ```toml
+  [modules.MyAppTests]
+  testableImports = ["MyApp"]
+
+  [modules.MyAppTests.xcodeproj]
+  target = "MyApp"
+  ```
+
+Outside an Xcode build, list the target's folders with globs. Running the generator yourself, the entry also needs
+an `output`:
 
 ```toml
-# Cuckoo 2
-[modules.MyApp]
-output = "MyAppTests/GeneratedMocks.swift"
-testableImports = ["MyApp"]
-
-[modules.MyApp.xcodeproj]
-target = "MyApp"
-```
-
-```toml
-# Cuckoo 3
 [modules.MyApp]
 output = "MyAppTests/GeneratedMocks.swift"
 testableImports = ["MyApp"]
 sources = ["MyApp/**/*.swift", "Shared/**/*.swift"]
 ```
 
-This is the form for running the generator yourself. With the build plugin in an Xcode project, which only
-generates the entry named after the test target, name it `[modules.MyAppTests]`; the plugin writes the file
-itself, so it needs no `output`:
+With `CuckooPlugin` in an Xcode project, which only generates the entry named after the test target, name it
+`[modules.MyAppTests]`; the plugin writes the file itself, so it needs no `output`:
 
 ```toml
-# Cuckoo 3, with the build plugin in an Xcode project
 [modules.MyAppTests]
 testableImports = ["MyApp"]
 sources = ["MyApp/**/*.swift", "Shared/**/*.swift"]
@@ -113,7 +121,7 @@ sources = ["MyApp/**/*.swift", "Shared/**/*.swift"]
 
 Globs select files by folder, not by target membership. If a folder also holds files the target doesn't compile,
 narrow the glob or list those types in `exclude`. In a package, the build plugin can leave `sources` out instead,
-to mock the files of the target.
+to mock the files of the target, and in an Xcode project an `xcodeproj` table can name the target.
 
 A mock also overrides the members its type inherits from the other protocols and classes in `sources`. A parent is found
 as Swift finds it: in the type's own scope and the enclosing ones, written qualified or through a typealias in
@@ -168,19 +176,26 @@ The `[modules.<Name>.options]` table:
   which the generator can't see: declare it `nonisolated class`. A module type used as a `Set` element or a
   dictionary key in a `nonisolated` or actor protocol needs a nonisolated conformance, `struct Item: nonisolated
   Hashable`, as any implementation of that protocol does.
+- term `glob`: Whether `sources` are globs, `true` by default. With `false`, each is the path of one file, as in
+  Cuckoo 2, and one that doesn't exist is a warning.
+- term `omitHeaders`: Leave out the comment before each source file's mocks that names the file. `false` by
+  default.
+- term `enableInheritance`: Cuckoo 2's option, still accepted but without effect: a mock always overrides the
+  members its type inherits from the protocols and classes in `sources`, as Cuckoo 2's default did.
 
 ### Running the generator yourself
 
 The build plugin is the way to run the generator. To run it from the command line, as a pre-build script or
-to look at what it writes, build `CuckooGenerator` from a clone of the repository and pass the Cuckoofile:
+to look at what it writes, run `CuckooGenerator` and pass the Cuckoofile:
 
 ```sh
 swift run --package-path path/to/Cuckoo CuckooGenerator --configuration Cuckoofile.toml --verbose
 ```
 
-`CuckooGenerator` is an executable target, not a product, so it runs from a clone of a branch, such as `master`;
-a release's own manifest declares no generator target, so for a release run the generator inside its
-`CuckooGenerator.artifactbundle.zip`.
+`CuckooGenerator` is an executable product wherever Cuckoo builds the generator from source: in a clone, or in a
+package that depends on a branch or a commit, which runs it with `swift run CuckooGenerator`. A release's manifest
+uses the prebuilt generator and declares no generator target or product, so for a release run the generator inside
+its `CuckooGenerator.artifactbundle.zip`.
 
 Outside the plugin nothing passes the generator a target's files, so each module needs its own `sources`, and an
 `output`, its own or the top-level one, to write to. `--verbose` prints each module's settings as the generator reads

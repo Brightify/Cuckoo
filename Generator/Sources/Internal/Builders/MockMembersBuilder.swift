@@ -69,7 +69,7 @@ enum MockMembersBuilder {
     }
 
     private static func manager(isStatic: Bool) -> String {
-        isStatic ? "cuckooStaticManager" : "cuckooManager"
+        isStatic ? "cuckoo_staticManager" : "cuckoo_manager"
     }
 
     private static func source(of property: Variable, _ context: Context) -> String {
@@ -187,7 +187,7 @@ enum MockMembersBuilder {
     /// failure saying to stub the member and returns a default value, as the type eraser does.
     private static func unforwardableCall(_ literal: String, reason: String, returning type: ComplexType?, of member: any Token) -> String {
         let unstubbedDefault = GeneratorHelper.unstubbedDefaultArgument(for: type, of: member).map { ", \($0)" } ?? ""
-        return "cuckooManager.unforwardableDefaultImplementationCall(\(literal), reason: \(Fragment.literal(reason))\(unstubbedDefault))"
+        return "cuckoo_manager.unforwardableDefaultImplementationCall(\(literal), reason: \(Fragment.literal(reason))\(unstubbedDefault))"
     }
 
     /// The body of a mocked method or subscript accessor: it records the call and runs the stub.

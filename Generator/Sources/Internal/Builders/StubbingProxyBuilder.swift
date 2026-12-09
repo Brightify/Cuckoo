@@ -13,11 +13,11 @@ enum StubbingProxyBuilder {
         let access = container.accessibility.spaced
         var members = MemberList()
 
-        try members.append("private let cuckooManager: Cuckoo.MockManager", of: name)
+        try members.append("private let cuckoo_manager: Cuckoo.MockManager", of: name)
         members.separate()
         try members.append(lines([
             "\(access)init(manager: Cuckoo.MockManager) {",
-            "    self.cuckooManager = manager",
+            "    self.cuckoo_manager = manager",
             "}",
         ]), of: name)
         for property in container.mockedProperties where property.isStatic == isStatic {
@@ -41,11 +41,11 @@ enum StubbingProxyBuilder {
         }
         if !asyncOverloads.isEmpty {
             var overloads = MemberList()
-            try overloads.append("fileprivate let cuckooManager: Cuckoo.MockManager", of: name)
+            try overloads.append("fileprivate let cuckoo_manager: Cuckoo.MockManager", of: name)
             for method in asyncOverloads {
                 try overloads.append(method, source: source(of: method, mockName: mockName, access: GeneratorHelper.proxyAccess(of: method, in: container), isAsync: false), of: "\(container.name).\(method.name)")
             }
-            let namespace = "\(access)nonisolated struct \(GeneratorHelper.asyncNamespaceType) {\n}"
+            let namespace = "\(access)\(GeneratorHelper.nonisolatedTypeModifier)struct \(GeneratorHelper.asyncNamespaceType) {\n}"
             guard var namespaceDeclaration = try Fragment.declaration(namespace, of: name).as(StructDeclSyntax.self) else {
                 throw FragmentError.unparsable(declaration: name, source: namespace)
             }
@@ -54,7 +54,7 @@ enum StubbingProxyBuilder {
             try members.append(lines([
                 "/// The async overloads of the methods that have a sync one too, for a synchronous block.",
                 "\(access)var async: \(GeneratorHelper.asyncNamespaceType) {",
-                "    return .init(cuckooManager: cuckooManager)",
+                "    return .init(cuckoo_manager: cuckoo_manager)",
                 "}",
             ]), of: name)
             members.separate()
@@ -73,7 +73,7 @@ enum StubbingProxyBuilder {
             }
         }
 
-        let header = "\(access)nonisolated struct \(name): Cuckoo.StubbingProxy {\n}"
+        let header = "\(access)\(GeneratorHelper.nonisolatedTypeModifier)struct \(name): Cuckoo.StubbingProxy {\n}"
         guard var structDeclaration = try Fragment.declaration(header, of: name).as(StructDeclSyntax.self) else {
             throw FragmentError.unparsable(declaration: name, source: header)
         }
@@ -86,7 +86,7 @@ enum StubbingProxyBuilder {
         let arguments = GeneratorHelper.genericSafeType(from: property.stubGenericArguments)
         source.append(contentsOf: isolation(property.stubIsolation))
         source.append("\(memberAccess.spaced)var \(property.name): Cuckoo.\(property.stubType)<\(mockName), \(arguments)> {")
-        source.append("    return .init(manager: cuckooManager, name: \(Fragment.literal(property.name)))")
+        source.append("    return .init(manager: cuckoo_manager, name: \(Fragment.literal(property.name)))")
         source.append("}")
         return lines(source)
     }
@@ -113,7 +113,7 @@ enum StubbingProxyBuilder {
         }
         // The async member runs on its caller's actor: a plain `async` one would send the proxy, which isn't
         // `Sendable`, off a caller on the main actor.
-        source.append("\(memberAccess.spaced)\(isAsync ? "nonisolated(nonsending) " : "")func \(method.proxyName)\(generics)(\(parameters))\(isAsync ? " async" : "") -> \(method.stubFunction)<\(arguments.joined(separator: ", "))>\(whereClause) {")
+        source.append("\(memberAccess.spaced)\(isAsync ? GeneratorHelper.nonsendingModifier : "")func \(method.proxyName)\(generics)(\(parameters))\(isAsync ? " async" : "") -> \(method.stubFunction)<\(arguments.joined(separator: ", "))>\(whereClause) {")
         source.append("    \(GeneratorHelper.parameterMatchers(for: method.signature.parameters, sendable: sendable))")
         source.append(contentsOf: createStub(for: method, mockName: mockName))
         source.append("}")
@@ -137,7 +137,7 @@ enum StubbingProxyBuilder {
         accessor.append(contentsOf: isolation(getter.stubIsolation))
         accessor.append("\(memberAccess.spaced)subscript\(generics)(\(parameters)) -> __Subscript\(number)\(subscriptDeclaration.genericArgumentsClause)\(whereClause) {")
         accessor.append("    \(GeneratorHelper.parameterMatchers(for: keys, sendable: sendable))")
-        accessor.append("    return .init(cuckooManager: cuckooManager, matchers: matchers)")
+        accessor.append("    return .init(cuckoo_manager: cuckoo_manager, matchers: matchers)")
         accessor.append("}")
 
         var getterArguments = ["(\(getterInput))", GeneratorHelper.genericSafeType(from: getterTypes.output)]
@@ -148,8 +148,8 @@ enum StubbingProxyBuilder {
         getterArguments.append(getter.stubIsolation.sharingType)
 
         var type = attributes
-        type.append("\(memberAccess.spaced)nonisolated struct __Subscript\(number)\(subscriptDeclaration.genericParametersClause)\(subscriptDeclaration.whereClause) {")
-        type.append("    fileprivate let cuckooManager: Cuckoo.MockManager")
+        type.append("\(memberAccess.spaced)\(GeneratorHelper.nonisolatedTypeModifier)struct __Subscript\(number)\(subscriptDeclaration.genericParametersClause)\(subscriptDeclaration.whereClause) {")
+        type.append("    fileprivate let cuckoo_manager: Cuckoo.MockManager")
         type.append("    fileprivate let matchers: [\(GeneratorHelper.matcherType(sendable: sendable))<(\(getterInput))>]")
         type.append("")
         type.append(contentsOf: isolation(getter.stubIsolation).map { "    \($0)" })
@@ -180,7 +180,7 @@ enum StubbingProxyBuilder {
     /// The lines that return the member's stub, made from the matchers in `matchers`.
     private static func createStub(for method: Method, mockName: String) -> [String] {
         [
-            "    return .init(stub: cuckooManager.createStub(for: \(mockName).self,",
+            "    return .init(stub: cuckoo_manager.createStub(for: \(mockName).self,",
             "        method: \(Fragment.literal(method.fullyQualifiedName)),",
             "        parameterMatchers: matchers",
             "    ))",

@@ -17,3 +17,8 @@ skills-lock.json
 
 # Installed by scripts/install-scheme.sh
 .swiftpm/xcode/xcshareddata/xcschemes/CuckooTests.xcscheme
+
+# Builds with CUCKOO_LEGACY_CONCURRENCY, kept apart from the normal ones
+/.build-legacy/
+# Claude Code worktrees
+/.claude/worktrees/

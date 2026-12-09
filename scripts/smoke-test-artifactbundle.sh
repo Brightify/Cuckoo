@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests a prebuilt generator `artifactbundle` the way a user gets it (roadmap Phase 5 item 2): a small package
+# Tests a prebuilt generator `artifactbundle` the way a user gets it: a small package
 # depends on a copy of this one whose plugins run the bundle, generates mocks with CuckooPlugin and runs a
 # test that stubs and verifies one. It fails if the build compiled swift-syntax, which the bundle is there to
 # avoid, or if Cuckoo kept the package from resolving an older swift-syntax: the package also depends on one
@@ -9,7 +9,7 @@
 #   scripts/smoke-test-artifactbundle.sh --tag <version>
 #
 # With --tag, the package depends on the released tag of this repository instead (GITHUB_REPOSITORY, by default
-# nmcc24/Cuckoo), whose commit names the bundle attached to the release.
+# Brightify/Cuckoo), whose commit names the bundle attached to the release.
 #
 # SWIFT_BUILD_FLAGS adds flags to `swift test`, such as `--build-system native`.
 set -euo pipefail
@@ -19,7 +19,7 @@ trap 'rm -rf "$work"' EXIT
 
 if [[ "${1:-}" == --tag ]]; then
     [[ $# -eq 2 ]] || { echo "usage: $0 <bundle> | --tag <version>" >&2; exit 2; }
-    dependency=".package(url: \"https://github.com/${GITHUB_REPOSITORY:-nmcc24/Cuckoo}.git\", exact: \"$2\")"
+    dependency=".package(url: \"https://github.com/${GITHUB_REPOSITORY:-Brightify/Cuckoo}.git\", exact: \"$2\")"
 else
     [[ $# -eq 1 ]] || { echo "usage: $0 <bundle> | --tag <version>" >&2; exit 2; }
     bundle="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"

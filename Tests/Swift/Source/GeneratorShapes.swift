@@ -27,10 +27,12 @@ protocol IsolatedWork {
     func run(isolation: isolated (any Actor)?) async -> Int
 }
 
+#if compiler(>=6.2) && !CUCKOO_LEGACY_CONCURRENCY
 protocol NonsendingLoader {
     nonisolated(nonsending) func load() async -> Int
     @concurrent func compute() async -> Int
 }
+#endif
 
 protocol MainActorMembers {
     @MainActor func track(event: String)

@@ -51,7 +51,7 @@ protocol an `actor` mock, and a `Sendable` one a checked `Sendable` mock. They w
 - ``stub(_:block:)-(M.Type,_)``
 - ``when(_:)``
 - ``clearStubs(_:)-(Mock...)``
-- ``clearStubs(_:)-(StaticMock....)``
+- ``clearStubs(_:)-(StaticMock.Type...)``
 - ``StubFunctionThenReturnTrait``
 - ``StubFunctionThenThrowTrait``
 - ``StubFunctionThenTrait``
@@ -61,17 +61,16 @@ protocol an `actor` mock, and a `Sendable` one a checked `Sendable` mock. They w
 
 ### Verification
 
-- ``verify(_:_:fileID:filePath:line:column:)->M.CuckooVerification``
-- ``verify(_:_:fileID:filePath:line:column:)->M.CuckooStaticVerification``
-- ``VerifiedCall``
-- ``verifyNoMoreInteractions(_:fileID:filePath:line:column:isolation:)-(Mock...,_,_,_,_,_)``
-- ``verifyNoMoreInteractions(_:fileID:filePath:line:column:isolation:)-(StaticMock....,_,_,_,_,_)``
+- ``verify(_:_:file:fileID:filePath:line:column:)->M.Verification``
+- ``verify(_:_:file:fileID:filePath:line:column:)->M.StaticVerification``
+- ``verifyNoMoreInteractions(_:file:fileID:filePath:line:column:isolation:)-(Mock...,_,_,_,_,_,_)``
+- ``verifyNoMoreInteractions(_:file:fileID:filePath:line:column:isolation:)-(StaticMock.Type...,_,_,_,_,_,_)``
 - ``inOrder(strict:fileID:filePath:line:column:_:)``
 - ``ArgumentCaptor``
-- ``reset(_:)-(Mock...)``
+- ``reset(_:)-(HasMockManager...)``
 - ``reset(_:)-f6hy``
 - ``clearInvocations(_:)-(Mock...)``
-- ``clearInvocations(_:)-(StaticMock....)``
+- ``clearInvocations(_:)-(StaticMock.Type...)``
 
 ### Call matchers
 
@@ -132,7 +131,7 @@ protocol an `actor` mock, and a `Sendable` one a checked `Sendable` mock. They w
 - ``hasLength(exactly:)``
 - ``hasLength(atLeast:inclusive:)``
 - ``hasLength(atMost:inclusive:)``
-- ``hasLength(in:)``
+- ``hasLength(inRange:inclusive:)``
 - ``containsAllKeysOf(values:)-4779e``
 - ``containsAllKeysOf(values:)-7j88v``
 - ``containsAllOf(_:)-38wjt``

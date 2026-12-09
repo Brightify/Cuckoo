@@ -66,9 +66,9 @@ class ReviewBox<T: Hashable, U> {
     }
 }
 
-// A property's type is read from its initializer only when the text settles it: a literal, a cast, or a call of a
-// standard-library type. Anything else, as a call of a type of the sources, which may be failable or an enum case,
-// or a generic type without arguments, is left unmocked with a warning.
+// A property's type is read from its initializer: a literal, a cast, or a call naming a type, of the sources or of
+// another module. A call that may not make the type it names, a failable initializer or an enum case, or a generic
+// type without arguments, is left unmocked with a warning.
 enum ReviewKind: Int {
     case one = 1
 }
@@ -81,6 +81,16 @@ struct ReviewWrapper {
     init?(text: String) {}
 }
 
+struct ReviewRetries {
+    init(_ count: Int) {}
+}
+
+enum ReviewOuter {
+    struct Inner {}
+}
+
+struct ReviewGenericBox<T> {}
+
 class ReviewGuesses {
     init() {}
     var kind = ReviewKind(rawValue: 1)
@@ -89,6 +99,14 @@ class ReviewGuesses {
     var shape = ReviewShape.Circle(3)
     var numbers: Array = [1, 2]
     var count = 0
+    var retries = ReviewRetries(3)
+    var inner = ReviewOuter.Inner()
+    var box = ReviewGenericBox<Int>()
+    var date = Date()
+    var identifier = UUID()
+    var file = URL(fileURLWithPath: "/tmp")
+    var names = [String]()
+    var counts = [String: Int]()
 }
 
 // Two parents requiring one property or subscript with different accessors: the mock's is settable and has the

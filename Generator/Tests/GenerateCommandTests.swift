@@ -140,6 +140,52 @@ struct GenerateCommandTests {
         }
     }
 
+    /// Cuckoo 2's single-file setup in Xcode: `CuckooPluginSingleFile` runs every module into one file, and passes
+    /// the files of the target an `xcodeproj` table names, by module, with `--xcodeproj-source` (or a list).
+    @Test
+    func xcodeprojFilesArePassedByModule() async throws {
+        try await withPackage(output: "Unused.swift") { directory in
+            try FileManager.default.createDirectory(at: directory.appending(path: "Project"), withIntermediateDirectories: true)
+            try "protocol Store {\n    func load() -> Int\n}\n"
+                .write(to: directory.appending(path: "Project/Store.swift"), atomically: true, encoding: .utf8)
+            try "protocol Clock {\n    func now() -> Int\n}\n"
+                .write(to: directory.appending(path: "Project/Clock.swift"), atomically: true, encoding: .utf8)
+            let configuration = directory.appending(path: "Cuckoofile.toml")
+            let contents = try String(contentsOf: configuration, encoding: .utf8)
+            try (contents + """
+
+                [modules.App.xcodeproj]
+                target = "App"
+
+                [modules.MyProject]
+                testableImports = ["MyProject"]
+
+                [modules.MyProject.xcodeproj]
+                target = "MyProject"
+                """).write(to: configuration, atomically: true, encoding: .utf8)
+            let list = directory.appending(path: "XcodeprojSources.txt")
+            try "MyProject\t\(directory.appending(path: "Project/Clock.swift").path(percentEncoded: false))\n"
+                .write(to: list, atomically: true, encoding: .utf8)
+            let output = directory.appending(path: "Derived/GeneratedMocks.swift")
+
+            let printed = try await capturingOutput {
+                try await GenerateCommand.parse([
+                    "--configuration", configuration.path(percentEncoded: false),
+                    "--xcodeproj-source", "MyProject\t\(directory.appending(path: "Project/Store.swift").path(percentEncoded: false))",
+                    "--xcodeproj-sources-list", list.path(percentEncoded: false),
+                ]).run(environment: ["CUCKOO_OVERRIDE_OUTPUT": output.path(percentEncoded: false)])
+            }
+            let mocks = try String(contentsOf: output, encoding: .utf8)
+            // App's `sources`, and MyProject's target's files.
+            #expect(mocks.contains("class MockGreeter"))
+            #expect(mocks.contains("class MockStore"))
+            #expect(mocks.contains("class MockClock"))
+            // App's target's files weren't passed: its `sources` are mocked alone.
+            #expect(printed.contains("warning: cuckoo: Module App reads the files of the Xcode target 'App' from its `xcodeproj` table"))
+            #expect(!printed.contains("Module MyProject reads"))
+        }
+    }
+
     /// The plugins run the generator once per module of the Cuckoofile; a module it doesn't have generates nothing,
     /// and the output it was given is left empty, so the build has the file it expects.
     @Test

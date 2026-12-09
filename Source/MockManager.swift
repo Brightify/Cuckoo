@@ -1,8 +1,8 @@
 import Foundation
 
-/// Records a mock's calls and holds its stubs. Every generated mock owns one, as `cuckooManager`.
+/// Records a mock's calls and holds its stubs. Every generated mock owns one, as `cuckoo_manager`.
 ///
-/// Tests don't call it directly: ``stub(_:block:)-(M,_)``, ``verify(_:_:fileID:filePath:line:column:)->M.CuckooVerification``
+/// Tests don't call it directly: ``stub(_:block:)-(M,_)``, ``verify(_:_:file:fileID:filePath:line:column:)->M.Verification``
 /// and the reset functions go through it. Its methods are public for the generated mocks.
 public final class MockManager: Sendable {
     private struct RecordedCall {
@@ -21,9 +21,6 @@ public final class MockManager: Sendable {
         var unverifiedCallIDs: Set<Int> = []
         var nextCallID = 0
         var fallback = Fallback.none
-        /// Whether the mock has been stubbed or called, after which its fallback can't change. Neither `reset` nor
-        /// `clearInvocations` clears it: a test's mock is set up once, when it's created.
-        var isInUse = false
     }
 
     /// What answers a call that no stub matches. A mock has one at most.
@@ -83,7 +80,6 @@ public final class MockManager: Sendable {
             state.nextCallID += 1
             state.calls.append(RecordedCall(id: id, sequence: CallSequence.next(), call: call, returnType: OUT.self))
             state.unverifiedCallIDs.insert(id)
-            state.isInUse = true
             return (state.stubs, state.fallback)
         }
 
@@ -241,6 +237,8 @@ public final class MockManager: Sendable {
         }
     }
 
+#if compiler(>=6.2)
+#if !CUCKOO_LEGACY_CONCURRENCY
     private nonisolated(nonsending) func callInternal<IN, OUT, ERROR, IMPL>(
         _ method: String,
         parameters: IN,
@@ -280,13 +278,62 @@ public final class MockManager: Sendable {
             return unstubbedValue(failure: failure, generated: unstubbedDefault)
         }
     }
+#endif
+#endif
+#if !compiler(>=6.2) || CUCKOO_LEGACY_CONCURRENCY
+    private func callInternal<IN, OUT, ERROR, IMPL>(
+        _ method: String,
+        parameters: IN,
+        escapingParameters: IN,
+        invoke: (IMPL, IN) async throws(ERROR) -> OUT,
+        superclassCall: () async throws(ERROR) -> OUT,
+        defaultCall: () async throws(ERROR) -> OUT,
+        unstubbedDefault: () -> Any?,
+        unstubbedThrows: Bool = true,
+        isolation: isolated (any Actor)? = #isolation
+    ) async throws(ERROR) -> OUT {
+        switch resolve(method, parameters: parameters, escapingParameters: escapingParameters, as: (OUT, ERROR, IMPL).self) {
+        case .stubbed(.callImplementation(let implementation)):
+            // Before Swift 6.2 a closure parameter can't run on its caller's actor, so calling `invoke` would send the
+            // stub's implementation and the arguments off it. The caller waits for the call, so nothing else touches
+            // them meanwhile.
+            nonisolated(unsafe) let invoke = invoke
+            nonisolated(unsafe) let implementation = implementation
+            nonisolated(unsafe) let parameters = parameters
+            return try await invoke(implementation, parameters)
+        case .stubbed(.returnValue(let value)):
+            return value
+        case .stubbed(.throwError(let error)):
+            throw error
+        case .stubbed(.callRealImplementation), .superclass:
+            return try await superclassCall()
+        case .defaultImplementation:
+            guard !creatingDefaultValues.isEmpty else {
+                return try await defaultCall()
+            }
+            let result: Result<OUT, ERROR> = await CuckooConfiguration.$current.withValue(configurationWithCreatingDefaults) {
+                do throws(ERROR) {
+                    return .success(try await defaultCall())
+                } catch {
+                    return .failure(error)
+                }
+            }
+            return try result.get()
+        case .unstubbed(let failure):
+            if unstubbedThrows, let error = unstubbedError(method, as: ERROR.self) {
+                fail(failure)
+                throw error
+            }
+            return unstubbedValue(failure: failure, generated: unstubbedDefault)
+        }
+    }
+#endif
 
     /// Adds a stub of a class mock's `method` for calls whose arguments match `parameterMatchers`.
     public func createStub<MOCK: ClassMock, IN, OUT, ERROR, IMPL>(for _: MOCK.Type, method: String, parameterMatchers: [ParameterMatcher<IN>]) -> ClassConcreteStub<IN, OUT, ERROR, IMPL> {
         let stub = ClassConcreteStub<IN, OUT, ERROR, IMPL>(method: method, parameterMatchers: parameterMatchers)
         state.withLock { state in
             state.stubs.insert(stub, at: 0)
-            state.isInUse = true
         }
         return stub
     }
@@ -296,7 +343,6 @@ public final class MockManager: Sendable {
         let stub = ConcreteStub<IN, OUT, ERROR, IMPL>(method: method, parameterMatchers: parameterMatchers)
         state.withLock { state in
             state.stubs.insert(stub, at: 0)
-            state.isInUse = true
         }
         return stub
     }
@@ -316,16 +362,14 @@ public final class MockManager: Sendable {
     /// Checks the recorded calls of `method` whose arguments match `parameterMatchers` against `callMatcher`, and
     /// reports a failure at `sourceLocation` when they don't match.
     ///
-    /// Only the calls that returned `OUT` count, as only the stubs returning it answer them: a generic member called
-    /// with another return type is another call. A verification proxy names the same `OUT` as the stubbing proxy,
-    /// or `Any`, which counts every call, for a member whose return type names a generic parameter the proxy omits.
-    public func verify<IN, OUT>(_ method: String, callMatcher: CallMatcher, parameterMatchers: [ParameterMatcher<IN>], sourceLocation: CuckooSourceLocation) -> VerifiedCall<IN, OUT> {
+    /// As in Cuckoo 2, every call whose arguments match counts, whatever it returned: `OUT` only names the result
+    /// type for `__DoNotUse.with(returnType:)`.
+    public func verify<IN, OUT>(_ method: String, callMatcher: CallMatcher, parameterMatchers: [ParameterMatcher<IN>], sourceLocation: CuckooSourceLocation) -> __DoNotUse<IN, OUT> {
         let recordedCalls = state.withLock { $0.calls }
         // Each call to this member with the first argument its matcher rejected, or `nil` if the call matches. Like
         // stub matching, it stops at that argument. A captor's captures wait until the `verify` passes.
         let callsToMember = recordedCalls.compactMap { recorded -> (recorded: RecordedCall, mismatch: Int?, captures: PendingCaptures)? in
-            guard recorded.call.method == method, OUT.self == Any.self || recorded.returnType == OUT.self,
-                  let call = recorded.call as? ConcreteStubCall<IN> else { return nil }
+            guard recorded.call.method == method, let call = recorded.call as? ConcreteStubCall<IN> else { return nil }
             let (mismatch, captures) = PendingCaptures.collecting { parameterMatchers.firstIndex { !$0.matches(call.parameters) } }
             return (recorded, mismatch, captures)
         }
@@ -346,7 +390,7 @@ public final class MockManager: Sendable {
                     taken.forEach { $0.captures.commit() }
                 }
             ))
-            return VerifiedCall()
+            return __DoNotUse()
         }
         let calls = matching.map(\.call)
         guard callMatcher.matches(calls) else {
@@ -360,13 +404,13 @@ public final class MockManager: Sendable {
                 : []
             let described = describeCalls(of: method, callsToMember: callsToMember.map { ($0.recorded, $0.mismatch) }, otherTypes: otherTypes, among: recordedCalls)
             reportFailure(message + "\n" + described, at: sourceLocation, creatingTest: creatingTest)
-            return VerifiedCall()
+            return __DoNotUse()
         }
         state.withLock { state in
             state.unverifiedCallIDs.subtract(matching.map(\.id))
         }
         matchingCalls.forEach { $0.captures.commit() }
-        return VerifiedCall()
+        return __DoNotUse()
     }
 
     /// What a failed `verify` of `method` saw: its calls and the argument each one that didn't match got wrong, or
@@ -401,8 +445,8 @@ public final class MockManager: Sendable {
         state.withLock { $0.calls.map { SequencedCall(sequence: $0.sequence, call: $0.call) } }
     }
 
-    /// Makes unstubbed calls run the superclass's real implementation. Allowed only before the mock's first stub or
-    /// call.
+    /// Makes unstubbed calls run the superclass's real implementation. Allowed only while the mock has no recorded
+    /// calls: right after creating it, or after `reset` or `clearInvocations`.
     public func enableSuperclassSpy() {
         guard hasParent else {
             fail("A protocol mock has no superclass to spy on. Use enableDefaultImplementation(_:) to forward its calls to a real implementation.")
@@ -415,8 +459,8 @@ public final class MockManager: Sendable {
             case .defaultImplementation:
                 return "Enabling superclass spy is not allowed with the default implementation enabled."
             case .none:
-                guard !state.isInUse else {
-                    return "Enabling superclass spy is not allowed after the mock's first stub or call. Enable it right after creating the mock, or first in createMock's closure."
+                guard state.calls.isEmpty else {
+                    return "Enabling superclass spy is not allowed after the mock has been called. Please do that right after creating the mock."
                 }
                 state.fallback = .superclass
                 return nil
@@ -427,9 +471,9 @@ public final class MockManager: Sendable {
         }
     }
 
-    /// Makes unstubbed calls forward to the default implementation. Allowed only before the mock's first stub or
-    /// call, as is replacing it, which a generated mock does before calling this.
-    public func enableDefaultImplementation(fileID: String = #fileID, filePath: StaticString = #filePath, line: Int = #line, column: Int = #column) {
+    /// Makes unstubbed calls forward to the default implementation. Allowed only while the mock has no recorded
+    /// calls, as is replacing it, which a generated mock does before calling this.
+    public func enableDefaultStubImplementation(fileID: String = #fileID, filePath: StaticString = #filePath, line: Int = #line, column: Int = #column) {
         guard !isStatic else {
             fail("Static members have no default implementation. Stub them instead.", at: (fileID, filePath, line, column))
             return
@@ -439,8 +483,8 @@ public final class MockManager: Sendable {
             case .superclass:
                 return "Enabling the default implementation is not allowed with superclass spy enabled."
             case .none, .defaultImplementation:
-                guard !state.isInUse else {
-                    return "Enabling the default implementation is not allowed after the mock's first stub or call. Enable it right after creating the mock."
+                guard state.calls.isEmpty else {
+                    return "Enabling default stub implementation is not allowed after the mock has been called. Please do that right after creating the mock."
                 }
                 state.fallback = .defaultImplementation
                 return nil
@@ -612,6 +656,8 @@ extension MockManager {
         call(getterName(property), parameters: Void(), escapingParameters: Void(), invoke: { implementation, _ in invoke(implementation) }, superclassCall: superclassCall(), defaultCall: defaultCall(), unstubbedDefault: unstubbedDefault())
     }
 
+#if compiler(>=6.2)
+#if !CUCKOO_LEGACY_CONCURRENCY
     /// Records a read of an async `property` and answers it from a stub, the superclass or the default implementation.
     public nonisolated(nonsending) func getter<T, IMPL>(
         _ property: String,
@@ -622,6 +668,21 @@ extension MockManager {
     ) async -> T {
         await call(getterName(property), parameters: Void(), escapingParameters: Void(), invoke: { implementation, _ in await invoke(implementation) }, superclassCall: await superclassCall(), defaultCall: await defaultCall(), unstubbedDefault: unstubbedDefault())
     }
+#endif
+#endif
+#if !compiler(>=6.2) || CUCKOO_LEGACY_CONCURRENCY
+    /// Records a read of an async `property` and answers it from a stub, the superclass or the default implementation.
+    public func getter<T, IMPL>(
+        _ property: String,
+        invoke: (IMPL) async -> T,
+        superclassCall: @autoclosure () async -> T,
+        defaultCall: @autoclosure () async -> T,
+        unstubbedDefault: @autoclosure () -> Any? = nil,
+        isolation: isolated (any Actor)? = #isolation
+    ) async -> T {
+        await call(getterName(property), parameters: Void(), escapingParameters: Void(), invoke: { implementation, _ in await invoke(implementation) }, superclassCall: await superclassCall(), defaultCall: await defaultCall(), unstubbedDefault: unstubbedDefault(), isolation: isolation)
+    }
+#endif
 
     /// Records an assignment to `property` and answers it from a stub, the superclass or the default implementation.
     public func setter<T, IMPL>(
@@ -648,6 +709,8 @@ extension MockManager {
         try callThrows(getterName(property), parameters: Void(), escapingParameters: Void(), errorType: (any Error).self, invoke: { implementation, _ in try invoke(implementation) }, superclassCall: try superclassCall(), defaultCall: try defaultCall(), unstubbedDefault: unstubbedDefault())
     }
 
+#if compiler(>=6.2)
+#if !CUCKOO_LEGACY_CONCURRENCY
     /// Records a read of an async throwing `property` and answers it from a stub, the superclass or the default
     /// implementation.
     public nonisolated(nonsending) func getterThrows<T, IMPL>(
@@ -659,6 +722,22 @@ extension MockManager {
     ) async throws -> T {
         try await callThrows(getterName(property), parameters: Void(), escapingParameters: Void(), errorType: (any Error).self, invoke: { implementation, _ in try await invoke(implementation) }, superclassCall: try await superclassCall(), defaultCall: try await defaultCall(), unstubbedDefault: unstubbedDefault())
     }
+#endif
+#endif
+#if !compiler(>=6.2) || CUCKOO_LEGACY_CONCURRENCY
+    /// Records a read of an async throwing `property` and answers it from a stub, the superclass or the default
+    /// implementation.
+    public func getterThrows<T, IMPL>(
+        _ property: String,
+        invoke: (IMPL) async throws -> T,
+        superclassCall: @autoclosure () async throws -> T,
+        defaultCall: @autoclosure () async throws -> T,
+        unstubbedDefault: @autoclosure () -> Any? = nil,
+        isolation: isolated (any Actor)? = #isolation
+    ) async throws -> T {
+        try await callThrows(getterName(property), parameters: Void(), escapingParameters: Void(), errorType: (any Error).self, invoke: { implementation, _ in try await invoke(implementation) }, superclassCall: try await superclassCall(), defaultCall: try await defaultCall(), unstubbedDefault: unstubbedDefault(), isolation: isolation)
+    }
+#endif
 }
 
 extension MockManager {
@@ -675,6 +754,8 @@ extension MockManager {
         callInternal(method, parameters: parameters, escapingParameters: escapingParameters, invoke: invoke, superclassCall: superclassCall, defaultCall: defaultCall, unstubbedDefault: unstubbedDefault)
     }
 
+#if compiler(>=6.2)
+#if !CUCKOO_LEGACY_CONCURRENCY
     /// Records a call of an async `method` and answers it from a stub, the superclass or the default implementation.
     public nonisolated(nonsending) func call<IN, OUT, IMPL>(
         _ method: String,
@@ -687,6 +768,23 @@ extension MockManager {
     ) async -> OUT {
         await callInternal(method, parameters: parameters, escapingParameters: escapingParameters, invoke: invoke, superclassCall: superclassCall, defaultCall: defaultCall, unstubbedDefault: unstubbedDefault)
     }
+#endif
+#endif
+#if !compiler(>=6.2) || CUCKOO_LEGACY_CONCURRENCY
+    /// Records a call of an async `method` and answers it from a stub, the superclass or the default implementation.
+    public func call<IN, OUT, IMPL>(
+        _ method: String,
+        parameters: IN,
+        escapingParameters: IN,
+        invoke: (IMPL, IN) async -> OUT,
+        superclassCall: @autoclosure () async -> OUT,
+        defaultCall: @autoclosure () async -> OUT,
+        unstubbedDefault: @autoclosure () -> Any? = nil,
+        isolation: isolated (any Actor)? = #isolation
+    ) async -> OUT {
+        await callInternal(method, parameters: parameters, escapingParameters: escapingParameters, invoke: invoke, superclassCall: superclassCall, defaultCall: defaultCall, unstubbedDefault: unstubbedDefault, isolation: isolation)
+    }
+#endif
 }
 
 extension MockManager {
@@ -704,6 +802,8 @@ extension MockManager {
         try callInternal(method, parameters: parameters, escapingParameters: escapingParameters, invoke: invoke, superclassCall: superclassCall, defaultCall: defaultCall, unstubbedDefault: unstubbedDefault)
     }
 
+#if compiler(>=6.2)
+#if !CUCKOO_LEGACY_CONCURRENCY
     /// Records a call of an async throwing `method` and answers it from a stub, the superclass or the default
     /// implementation.
     public nonisolated(nonsending) func callThrows<IN, OUT, ERROR, IMPL>(
@@ -718,6 +818,25 @@ extension MockManager {
     ) async throws(ERROR) -> OUT {
         try await callInternal(method, parameters: parameters, escapingParameters: escapingParameters, invoke: invoke, superclassCall: superclassCall, defaultCall: defaultCall, unstubbedDefault: unstubbedDefault)
     }
+#endif
+#endif
+#if !compiler(>=6.2) || CUCKOO_LEGACY_CONCURRENCY
+    /// Records a call of an async throwing `method` and answers it from a stub, the superclass or the default
+    /// implementation.
+    public func callThrows<IN, OUT, ERROR, IMPL>(
+        _ method: String,
+        parameters: IN,
+        escapingParameters: IN,
+        errorType: ERROR.Type,
+        invoke: (IMPL, IN) async throws(ERROR) -> OUT,
+        superclassCall: @autoclosure () async throws(ERROR) -> OUT,
+        defaultCall: @autoclosure () async throws(ERROR) -> OUT,
+        unstubbedDefault: @autoclosure () -> Any? = nil,
+        isolation: isolated (any Actor)? = #isolation
+    ) async throws(ERROR) -> OUT {
+        try await callInternal(method, parameters: parameters, escapingParameters: escapingParameters, invoke: invoke, superclassCall: superclassCall, defaultCall: defaultCall, unstubbedDefault: unstubbedDefault, isolation: isolation)
+    }
+#endif
 }
 
 extension MockManager {
@@ -738,6 +857,8 @@ extension MockManager {
         try callInternal(method, parameters: parameters, escapingParameters: escapingParameters, invoke: invoke, superclassCall: superclassCall, defaultCall: defaultCall, unstubbedDefault: unstubbedDefault, unstubbedThrows: false)
     }
 
+#if compiler(>=6.2)
+#if !CUCKOO_LEGACY_CONCURRENCY
     /// Records a call of an async rethrowing `method` and answers it from a stub, the superclass or the default
     /// implementation.
     ///
@@ -753,4 +874,24 @@ extension MockManager {
     ) async rethrows -> OUT {
         try await callInternal(method, parameters: parameters, escapingParameters: escapingParameters, invoke: invoke, superclassCall: superclassCall, defaultCall: defaultCall, unstubbedDefault: unstubbedDefault, unstubbedThrows: false)
     }
+#endif
+#endif
+#if !compiler(>=6.2) || CUCKOO_LEGACY_CONCURRENCY
+    /// Records a call of an async rethrowing `method` and answers it from a stub, the superclass or the default
+    /// implementation.
+    ///
+    /// An unstubbed call returns a default value instead of throwing, as the synchronous `callRethrows` does.
+    public func callRethrows<IN, OUT, IMPL>(
+        _ method: String,
+        parameters: IN,
+        escapingParameters: IN,
+        invoke: (IMPL, IN) async throws -> OUT,
+        superclassCall: @autoclosure () async throws -> OUT,
+        defaultCall: @autoclosure () async throws -> OUT,
+        unstubbedDefault: @autoclosure () -> Any? = nil,
+        isolation: isolated (any Actor)? = #isolation
+    ) async rethrows -> OUT {
+        try await callInternal(method, parameters: parameters, escapingParameters: escapingParameters, invoke: invoke, superclassCall: superclassCall, defaultCall: defaultCall, unstubbedDefault: unstubbedDefault, unstubbedThrows: false, isolation: isolation)
+    }
+#endif
 }

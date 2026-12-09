@@ -28,7 +28,7 @@ enum TypeErasureBuilder {
         if container.declaresSelfTypealias {
             try members.append("\(context.access)typealias \(SelfResolution.typealiasName) = \(name)", of: name)
         }
-        try members.append("private let cuckooManager: Cuckoo.MockManager", of: name)
+        try members.append("private let cuckoo_manager: Cuckoo.MockManager", of: name)
         try members.append("private let cuckooReference: \(context.sendable)() -> any \(container.name)\(context.primaryArguments)", of: name)
         if Self.storesThroughReference(subscripts, context) {
             // A generic setter changes the opened default implementation and stores it back, so a value type keeps it.
@@ -78,7 +78,7 @@ enum TypeErasureBuilder {
         let header = if let globalActor {
             "\(ignoringDeprecations)@\(globalActor) \(context.access)final class \(name): \(container.name) {\n}"
         } else {
-            "\(ignoringDeprecations)\(context.access)nonisolated final class \(name): \(container.name), Sendable {\n}"
+            "\(ignoringDeprecations)\(context.access)\(GeneratorHelper.nonisolatedTypeModifier)final class \(name): \(container.name), Sendable {\n}"
         }
         guard var classDeclaration = try Fragment.declaration(header, of: name).as(ClassDeclSyntax.self) else {
             throw FragmentError.unparsable(declaration: name, source: header)
@@ -244,7 +244,7 @@ enum TypeErasureBuilder {
     /// the default an unstubbed call would.
     private static func unforwardableCall(_ member: String, reason: String, returning type: ComplexType?, of token: any Token) -> String {
         let unstubbedDefault = GeneratorHelper.unstubbedDefaultArgument(for: type, of: token).map { ", \($0)" } ?? ""
-        return "cuckooManager.unforwardableDefaultImplementationCall(\(Fragment.literal(member)), reason: \(Fragment.literal(reason))\(unstubbedDefault))"
+        return "cuckoo_manager.unforwardableDefaultImplementationCall(\(Fragment.literal(member)), reason: \(Fragment.literal(reason))\(unstubbedDefault))"
     }
 
     private static func unforwardableReason(of property: Variable, _ context: Context) -> String? {
@@ -402,7 +402,7 @@ enum TypeErasureBuilder {
             "let box = Cuckoo.__CuckooDefaultImplementation<\(generic)>()",
             "box.value = defaultImpl",
             "cuckooReference = { box.value }",
-            "cuckooManager = manager",
+            "cuckoo_manager = manager",
         ]
         if storesThroughReference(subscripts, context) {
             body.append("cuckooStore = { box.value = $0 as! \(generic) }")

@@ -29,6 +29,7 @@ struct MatrixShapesTest {
         verify(mock).updates()
     }
 
+    #if compiler(>=6.2)
     /// A method with a value generic parameter is stubbed and verified for the count its argument has, and the
     /// superclass spy runs the real one.
     @Test
@@ -47,6 +48,7 @@ struct MatrixShapesTest {
         let triple: InlineArray<3, Int> = [5, 6, 7]
         #expect(spy.first(triple) == 5)
     }
+    #endif
 
     /// The members inside `#if DEBUG` are mocked in the same condition, so a debug build stubs them.
     @Test

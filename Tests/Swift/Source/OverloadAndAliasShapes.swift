@@ -40,6 +40,7 @@ protocol OverloadedLoader {
     func value() async -> Int
 }
 
+#if compiler(>=6.2) && !CUCKOO_LEGACY_CONCURRENCY
 /// Public, so its mock's proxies aren't implicitly `Sendable`: stubbing and verifying the overloads from an actor
 /// mustn't send them off it.
 public protocol PublicOverloadedLoader {
@@ -48,6 +49,7 @@ public protocol PublicOverloadedLoader {
     static func shared() -> Int
     static func shared() async -> Int
 }
+#endif
 
 protocol ShadowedAliasStore {
     typealias Key = String

@@ -386,7 +386,7 @@ extension Method {
     /// `nonisolated(nonsending)` would run the actor-isolated call from a nonisolated context.
     /// Drop the first variant when Swift 6.2 support ends.
     var localFunctionVariants: [(directive: String, modifier: String)] {
-        guard isAsync && !isGlobalActorIsolated else { return [("", "")] }
+        guard isAsync && !isGlobalActorIsolated && !GeneratorHelper.legacyConcurrency else { return [("", "")] }
         return [
             ("#if compiler(<6.3) && hasFeature(NonisolatedNonsendingByDefault)", "nonisolated(nonsending) "),
             ("#else", ""),

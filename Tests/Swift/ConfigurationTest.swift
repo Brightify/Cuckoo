@@ -48,8 +48,8 @@ struct UnstubbedCallTests {
         let log = FailureLog()
         let mock = MockDefaultValueSource()
         var configuration = CuckooConfiguration(failureHandler: log.handler)
-        configuration.defaultValues.register(for: (Int, String).self) { (7, "seven") }
-        configuration.defaultValues.register(for: Canvas.self) { Canvas() }
+        configuration.defaultValues.register(forType: (Int, String).self) { (7, "seven") }
+        configuration.defaultValues.register(forType: Canvas.self) { Canvas() }
 
         CuckooConfiguration.$current.withValue(configuration) {
             #expect(mock.pair() == (7, "seven"))
@@ -157,11 +157,13 @@ struct UnstubbedCallTests {
 
 private let fortyTwo: DefaultValues = {
     var values = DefaultValues()
-    values.register(42)
-    values.register("forty-two")
+    values.register(value: 42)
+    values.register(value: "forty-two")
     return values
 }()
 
+// The `.cuckoo()` trait needs Swift 6.1.
+#if compiler(>=6.1)
 @Suite(.cuckoo(defaultValues: fortyTwo))
 struct CuckooTraitTests {
     @Test
@@ -240,6 +242,7 @@ struct CuckooTraitTests {
         #expect(log.all.last == "Wanted 2 times but invoked 1 time.\nCalls to count(characters:):\n  1. count(\"a\") matches")
     }
 }
+#endif
 
 struct FailuresOutsideTheTestTaskTests {
     /// A detached task has no current test, so a failure there would go to XCTest, which ignores it under Swift
@@ -248,7 +251,7 @@ struct FailuresOutsideTheTestTaskTests {
     @Test
     func failureFromADetachedTaskGoesToSwiftTestingAtTheCreatingTest() async throws {
         let mock = MockTestedProtocol()
-        let creatingTest = mock.cuckooManager.creatingTest
+        let creatingTest = mock.cuckoo_manager.creatingTest
 
         let location = await Task.detached {
             swiftTestingIssueLocation(for: nil, creatingTest: creatingTest)
@@ -261,7 +264,7 @@ struct FailuresOutsideTheTestTaskTests {
     @Test
     func failureWithALocationKeepsIt() async throws {
         let mock = MockTestedProtocol()
-        let creatingTest = mock.cuckooManager.creatingTest
+        let creatingTest = mock.cuckoo_manager.creatingTest
 
         let location = await Task.detached {
             swiftTestingIssueLocation(for: ("Module/File.swift", "/path/File.swift", 12, 3), creatingTest: creatingTest)
@@ -315,7 +318,7 @@ struct FailuresOutsideTheTestTaskTests {
     @Test
     func failureOfAMockCreatedOutsideATestGoesToXCTest() async {
         let location = await Task.detached {
-            let creatingTest = MockTestedProtocol().cuckooManager.creatingTest
+            let creatingTest = MockTestedProtocol().cuckoo_manager.creatingTest
             return swiftTestingIssueLocation(for: nil, creatingTest: creatingTest)
         }.value
 

@@ -110,11 +110,6 @@ private func moduleNames(of dependencies: [TargetDependency]) -> [String] {
 #if canImport(XcodeProjectPlugin)
 import XcodeProjectPlugin
 
-/// An Xcode target's Swift source file: its other sources, C, C++ or Objective-C, aren't the generator's to read.
-private func isSwiftSource(_ file: File) -> Bool {
-    file.type == .source && file.url.pathExtension == "swift"
-}
-
 extension CuckooPlugin: XcodeBuildToolPlugin {
     func createBuildCommands(context: XcodePluginContext, target: XcodeTarget) throws -> [Command] {
         let projectDir = context.xcodeProject.directoryURL
@@ -168,14 +163,6 @@ extension CuckooPlugin: XcodeBuildToolPlugin {
         if let warning = unusedCuckoofileEntriesWarning(entries: entries, usableNames: usableNames.union(generated)) {
             Diagnostics.warning(warning)
         }
-        let readerMayHaveMissedEntries = entries.isEmpty && configuration.contains("modules")
-        if !readerMayHaveMissedEntries, entries.isDisjoint(with: generated) {
-            throw XcodeTestTargetWithoutEntryError(testTarget: target.displayName, entries: entries.sorted(), listsNoSources: false)
-        }
-        // The entry named after the test target mocks the project's targets it lists, never a package product's.
-        if entries.contains(target.displayName), !cuckoofileEntry(named: target.displayName, listsSourcesIn: configuration) {
-            throw XcodeTestTargetWithoutEntryError(testTarget: target.displayName, entries: entries.sorted(), listsNoSources: true)
-        }
 
         // Also a build command keyed by the test target's own name, whose entry lists the files to mock. It gets the
         // project's own targets it depends on, never a package product's sources; only those have a Swift module.
@@ -188,6 +175,19 @@ extension CuckooPlugin: XcodeBuildToolPlugin {
         )
         allSourceModules.append(selfModule)
 
+        // Without an entry this target generates, or with one that lists no files, it compiles no mocks, as with
+        // Cuckoo 2's `CuckooPluginModular`: a warning says so. The line reader can misread an unusual Cuckoofile, so
+        // one that mentions `modules` but where it finds no entry at all gets none.
+        let readerMayHaveMissedEntries = entries.isEmpty && configuration.contains("modules")
+        if !readerMayHaveMissedEntries, entries.isDisjoint(with: generated) {
+            Diagnostics.warning(xcodeTargetWithoutEntryWarning(testTarget: target.displayName, entries: entries.sorted(), listsNoSources: false))
+        }
+        // The entry named after the test target mocks the project's targets Xcode reports, or what it lists.
+        if entries.contains(target.displayName), selfModule.listedSources.isEmpty,
+           !cuckoofileEntry(named: target.displayName, listsSourcesIn: configuration) {
+            Diagnostics.warning(xcodeTargetWithoutEntryWarning(testTarget: target.displayName, entries: entries.sorted(), listsNoSources: true))
+        }
+
         return try commandsPerModule(
             sourceModules: allSourceModules,
             executableFactory: context.tool(named:),
@@ -195,26 +195,23 @@ extension CuckooPlugin: XcodeBuildToolPlugin {
             projectDir: projectDir,
             configuration: configuration,
             derivedSourcesDir: context.pluginWorkDirectoryURL,
-            projectSources: context.xcodeProject.targets.flatMap { $0.inputFiles.filter(isSwiftSource).map(\.url) }
+            projectSources: context.xcodeProject.targets.flatMap { $0.inputFiles.filter(isSwiftSource).map(\.url) },
+            xcodeprojSources: xcodeprojSources(in: configuration, project: context.xcodeProject, entries: Set(allSourceModules.map(\.name)))
         )
     }
 }
-/// An Xcode test target uses the plugin, but the Cuckoofile has no entry it generates.
-struct XcodeTestTargetWithoutEntryError: Error, CustomStringConvertible {
-    let testTarget: String
-    let entries: [String]
-    /// The test target's entry exists but lists no `sources`.
-    let listsNoSources: Bool
 
-    var description: String {
-        let key = testTarget.allSatisfy { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" } ? testTarget : "\"\(testTarget)\""
-        let problem = listsNoSources
-            ? "The Cuckoofile entry [modules.\(key)] lists no sources, so it mocks nothing."
-            : "The Cuckoofile has no entry for the Xcode test target '\(testTarget)' (it has: \(entries.isEmpty ? "none" : entries.joined(separator: ", ")))."
-        return problem + " In an Xcode project, name the entry after the test target and list the files to mock: "
-            + "[modules.\(key)] with sources = [\"App/**/*.swift\"]. Xcode doesn't tell the plugin which of the "
-            + "project's targets a test depends on."
-    }
+/// The warning for an Xcode target that uses the plugin but has no Cuckoofile entry it generates, or whose own entry
+/// lists no files.
+func xcodeTargetWithoutEntryWarning(testTarget: String, entries: [String], listsNoSources: Bool) -> String {
+    let key = testTarget.allSatisfy { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" } ? testTarget : "\"\(testTarget)\""
+    let problem = listsNoSources
+        ? "The Cuckoofile entry [modules.\(key)] lists no sources, so it mocks nothing."
+        : "The Cuckoofile has no entry for the Xcode target '\(testTarget)' (it has: \(entries.isEmpty ? "none" : entries.joined(separator: ", "))), so it gets no mocks."
+    return problem + " In an Xcode project, name the entry after the test target and list the files to mock: "
+        + "[modules.\(key)] with sources = [\"App/**/*.swift\"], or an `xcodeproj` table naming the app's target. "
+        + "Xcode doesn't tell the plugin which of the project's targets a test depends on. "
+        + "CuckooPluginSingleFile instead generates every entry into one file."
 }
 #endif
 
@@ -243,7 +240,8 @@ private func commandsPerModule(
     projectDir: URL,
     configuration: String,
     derivedSourcesDir: URL,
-    projectSources: [URL]
+    projectSources: [URL],
+    xcodeprojSources: [XcodeprojSources] = []
 ) throws -> [Command] {
     let configurationURL = projectDir.appending(path: "Cuckoofile.toml")
     let executable = try executableFactory("CuckooGenerator").url
@@ -256,6 +254,19 @@ private func commandsPerModule(
         // The Cuckoofile module mocks these files unless it lists its own `sources`.
         let sourcesListURL = derivedSourcesDir.appending(component: "Sources_\(sourceModule.name).txt")
         let listing = try sourcesArguments(sourceModule.listedSources, listURL: sourcesListURL)
+        // The files of the Xcode target that the entry's `xcodeproj` table names.
+        let xcodeprojListing = try xcodeprojSourcesArguments(
+            xcodeprojSources.filter { $0.entry == sourceModule.name },
+            listURL: derivedSourcesDir.appending(component: "XcodeprojSources_\(sourceModule.name).txt")
+        )
+        var arguments: [String] = ["--configuration", configurationURL.path(percentEncoded: false)]
+        arguments += listing.arguments
+        arguments += xcodeprojListing.arguments
+        arguments += swiftVersionArguments()
+        // An entry that lists its own `sources`, or an `xcodeproj` target, may read any of the project's files, so the
+        // command depends on all of them; otherwise editing one wouldn't regenerate the mocks.
+        let readsAnyFile = cuckoofileEntry(named: sourceModule.name, listsSourcesIn: configuration)
+        let inputFiles: [URL] = [configurationURL] + listing.inputFiles + xcodeprojListing.inputFiles + sourceModule.sources + (readsAnyFile ? projectSources : [])
 
         return .buildCommand(
             // SwiftPM names a command by its display name and arguments, so two test targets that depend on the same
@@ -263,53 +274,18 @@ private func commandsPerModule(
             displayName: "Generate Cuckoo mocks for \(sourceModule.name) in \(targetName)",
             executable: executable,
             // The Cuckoofile is named outright, so the generator doesn't depend on finding it through `PROJECT_DIR`.
-            arguments: ["--configuration", configurationURL.path(percentEncoded: false)] + listing.arguments,
+            arguments: arguments,
             environment: [
                 "PROJECT_DIR": projectDir.path(percentEncoded: false),
                 "CUCKOO_OVERRIDE_OUTPUT": outputURL.path(percentEncoded: false),
                 "CUCKOO_MODULE_NAME": sourceModule.name,
-                // A generator built from source with code coverage (an Xcode scheme gathering it) writes its profile
-                // here: the sandbox lets it write only in the plugin's work directory.
-                "LLVM_PROFILE_FILE": derivedSourcesDir.appending(component: "CuckooGenerator-%m.profraw").path(percentEncoded: false),
+                "LLVM_PROFILE_FILE": profileFile(in: derivedSourcesDir),
                 // The generated file imports the sources' types from it by name; see `sources` in Source/Cuckoo.docc/Cuckoofile.md.
                 "CUCKOO_SOURCE_MODULE": sourceModule.swiftModule?.name,
                 "CUCKOO_SOURCE_MODULE_DIRECTORY": sourceModule.swiftModule?.directory.path(percentEncoded: false),
             ].compactMapValues { $0 },
-            // An entry that lists its own `sources` may read any of the project's files, so the command depends on all
-            // of them; otherwise editing one wouldn't regenerate the mocks.
-            inputFiles: [configurationURL] + listing.inputFiles + sourceModule.sources
-                + (cuckoofileEntry(named: sourceModule.name, listsSourcesIn: configuration) ? projectSources : []),
+            inputFiles: inputFiles,
             outputFiles: [outputURL]
         )
     }
-}
-
-/// Library and executable targets can be mocked: a test target may depend on, and `@testable import`, either.
-private func isMockable(_ kind: ModuleKind) -> Bool {
-    kind == .generic || kind == .executable
-}
-
-struct MissingCuckoofileError: Error, CustomStringConvertible {
-    let directory: URL
-
-    private var path: String {
-        let path = directory.path(percentEncoded: false)
-        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
-    }
-
-    var description: String {
-        "Cuckoo's build plugin needs a Cuckoofile.toml in \(path), the folder of the "
-            + "package or Xcode project whose target uses the plugin. Add one with a [modules.<Name>] entry for each "
-            + "module to mock; see Cuckoo's Getting Started article."
-    }
-}
-
-/// The Cuckoofile next to the package or Xcode project, which the generator reads too. A missing one is an error
-/// here, where it can say what to add, instead of a failed generator run.
-private func readCuckoofile(in directory: URL) throws -> String {
-    let url = directory.appending(path: "Cuckoofile.toml")
-    guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else {
-        throw MissingCuckoofileError(directory: directory)
-    }
-    return try String(contentsOf: url, encoding: .utf8)
 }

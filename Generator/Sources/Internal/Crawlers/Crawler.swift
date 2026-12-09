@@ -962,7 +962,7 @@ final class Crawler: SyntaxVisitor {
         guard type.is(FunctionTypeSyntax.self) else { return nil }
         guard let generics = alias.genericParameterClause else { return alias.initializer.value.trimmedDescription }
         // A pack or a value generic can't be substituted by name.
-        guard generics.parameters.allSatisfy({ $0.specifier == nil }) else { return nil }
+        guard generics.parameters.allSatisfy({ $0.parameterSpecifier == nil }) else { return nil }
         return "<\(generics.parameters.map(\.name.text).joined(separator: ", "))> \(alias.initializer.value.trimmedDescription)"
     }
 
@@ -1096,7 +1096,7 @@ extension Crawler {
         } == true
         if let explicitType = declaredType, !isBareGeneric {
             type = ComplexType(syntax: withGenericArguments(explicitType))
-        } else if declaredType == nil, let initializer = binding.initializer?.value, let guessedType = TypeGuesser.guessType(from: initializer, genericTypes: context.genericTypes, functions: context.capitalizedFunctions.subtracting(context.nominalTypes)) {
+        } else if declaredType == nil, let initializer = binding.initializer?.value, let guessedType = TypeGuesser.guessType(from: initializer, genericTypes: context.genericTypes, functions: context.capitalizedFunctions.subtracting(context.nominalTypes), declaredTypes: context.nominalTypes) {
             type = .type(guessedType)
         } else {
             // An extension's property is only read for what it hides, and was never going to be mocked.
@@ -1921,8 +1921,10 @@ extension Crawler {
         var privateNames: Set<String> = []
         /// The structs, classes, enums, actors and protocols, by name.
         var nominalTypes: Set<String> = []
-        /// The functions and methods with a capitalized name, which a call such as `Factory()` or `Kind.Make()`
-        /// would otherwise be read as initializing.
+        /// The functions, methods and enum cases with a capitalized name, which a call such as `Factory()`,
+        /// `Kind.Make()` or `Shape.Circle(3)` would otherwise be read as initializing, and the failable
+        /// initializers, as ``TypeGuesser/failableInitializerName(of:firstLabel:)``: an enum's `init(rawValue:)`
+        /// among them.
         var capitalizedFunctions: Set<String> = []
 
         /// ``closureTypealiases`` with the typealiases of them, `typealias Chain = Handler`, which stand for the same
@@ -2104,14 +2106,41 @@ extension Crawler {
         /// A private initializer has no name a default could name, so a default that calls its type, as in
         /// `Token(secret: 0)`, may need it: the type goes in as ``DeclaredNames/privateInitializerName(of:)``. A
         /// default that only names the type, such as `Config.shared`, keeps it. Leaving such a default out is always safe.
+        ///
+        /// A failable initializer goes in ``DeclaredNames/capitalizedFunctions``, as
+        /// ``TypeGuesser/failableInitializerName(of:firstLabel:)``, so a property it initializes, as
+        /// `var value = Maybe(text: "a")`, isn't given the type it makes optional.
         override func visit(_ node: InitializerDeclSyntax) -> SyntaxVisitorContinueKind {
-            if Self.isPrivateMember(node.modifiers, at: node), let group = Self.enclosingGroup(of: node) {
-                if let named = group.asProtocol((any NamedDeclSyntax).self) {
-                    names.privateNames.insert(DeclaredNames.privateInitializerName(of: named.name.text))
-                } else if let extensionDeclaration = group.as(ExtensionDeclSyntax.self),
-                          let name = extensionDeclaration.extendedType.trimmedDescription.split(separator: ".").last {
-                    names.privateNames.insert(DeclaredNames.privateInitializerName(of: String(name)))
+            guard let type = Self.enclosingGroup(of: node).flatMap(Self.typeName(of:)) else { return .skipChildren }
+            if Self.isPrivateMember(node.modifiers, at: node) {
+                names.privateNames.insert(DeclaredNames.privateInitializerName(of: type))
+            }
+            if node.optionalMark != nil {
+                let parameters = node.signature.parameterClause.parameters
+                let firstLabel = parameters.first.map { $0.firstName.tokenKind == .wildcard ? "_" : $0.firstName.text } ?? ""
+                names.capitalizedFunctions.insert(TypeGuesser.failableInitializerName(of: type, firstLabel: firstLabel))
+                // `init?(text: String = "")` is also called with no argument.
+                if parameters.first?.defaultValue != nil {
+                    names.capitalizedFunctions.insert(TypeGuesser.failableInitializerName(of: type, firstLabel: ""))
                 }
+            }
+            return .skipChildren
+        }
+
+        /// The unqualified name of the type a declaration group declares or extends.
+        private static func typeName(of group: Syntax) -> String? {
+            if let named = group.asProtocol((any NamedDeclSyntax).self) {
+                return named.name.text
+            }
+            let extended = group.as(ExtensionDeclSyntax.self)?.extendedType
+            let name = extended?.as(IdentifierTypeSyntax.self)?.name.text ?? extended?.as(MemberTypeSyntax.self)?.name.text
+            return name ?? extended?.trimmedDescription.split(separator: ".").last.map(String.init)
+        }
+
+        /// An enum case with a capitalized name, as `Shape.Circle(3)`, makes the enum, not a `Shape.Circle`.
+        override func visit(_ node: EnumCaseDeclSyntax) -> SyntaxVisitorContinueKind {
+            for element in node.elements where element.name.text.first?.isUppercase == true {
+                names.capitalizedFunctions.insert(element.name.text)
             }
             return .skipChildren
         }
@@ -2175,6 +2204,8 @@ extension Crawler {
         }
 
         override func visit(_ node: EnumDeclSyntax) -> SyntaxVisitorContinueKind {
+            // A raw-value enum's `init(rawValue:)` is failable; for one without a raw type it doesn't exist.
+            names.capitalizedFunctions.insert(TypeGuesser.failableInitializerName(of: node.name.text, firstLabel: "rawValue"))
             names.nominalTypes.insert(node.name.text)
             names.nominalTypes.insert(Self.qualifiedName(of: node.name.text, at: Syntax(node)))
             collect(node.attributes, inheritance: node.inheritanceClause, name: node.name)
@@ -2189,13 +2220,23 @@ extension Crawler {
 }
 
 extension GenericParameterSyntax {
-    /// Whether this is a parameter pack (`each T`). The `specifier` also holds the `let` of a value generic.
+    /// The `each` of a parameter pack, or the `let` of a value generic. swift-syntax 600 has only `eachKeyword`;
+    /// 601 renamed it `specifier` and deprecated the old name.
+    var parameterSpecifier: TokenSyntax? {
+        #if canImport(SwiftSyntax601)
+        specifier
+        #else
+        eachKeyword
+        #endif
+    }
+
+    /// Whether this is a parameter pack (`each T`). The specifier also holds the `let` of a value generic.
     var isPack: Bool {
-        specifier?.tokenKind == .keyword(.each)
+        parameterSpecifier?.tokenKind == .keyword(.each)
     }
 
     var kind: GenericParameter.Kind {
-        switch specifier?.tokenKind {
+        switch parameterSpecifier?.tokenKind {
         case .keyword(.each): .pack
         case .keyword(.let): .value
         default: .type

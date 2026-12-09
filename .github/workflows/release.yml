@@ -1,5 +1,5 @@
 name: Release
-# Releases a version with the prebuilt generator (roadmap Phase 5 item 2, option B). Run it by hand on master, with
+# Releases a version with the prebuilt generator. Run it by hand on master, with
 # the version that Generator/Sources/CLI/Version.swift already holds (bump it in a PR first).
 #
 # It builds the generator's `artifactbundle` for macOS (universal) and Linux (x86_64 and arm64), zips it once, tests
@@ -141,7 +141,7 @@ jobs:
           checksum="$(shasum -a 256 bundle/CuckooGenerator.artifactbundle.zip | cut -d' ' -f1)"
           scripts/set-prebuilt-generator.sh remote "$url" "$checksum"
           swift package dump-package > /dev/null
-          git checkout -- Package.swift
+          git checkout -- Package.swift Package@swift-6.2.swift
       - name: Smoke test
         run: scripts/smoke-test-artifactbundle.sh bundle/CuckooGenerator.artifactbundle
       # Most Apple users run the plugin from an Xcode project on a release, whose plugin runs the bundle: the Xcode
@@ -157,7 +157,7 @@ jobs:
             echo "::error::The Xcode project resolved swift-syntax, so its plugin built the generator from source."
             exit 1
           fi
-          git checkout -- Package.swift
+          git checkout -- Package.swift Package@swift-6.2.swift
       - name: Upload the bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

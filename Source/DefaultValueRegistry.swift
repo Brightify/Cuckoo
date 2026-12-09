@@ -23,13 +23,13 @@ public enum DefaultValueRegistry {
     private static let registeredTypes = Locked(defaultRegisteredTypes)
     
     /// Registers `value` as the default for `type`, replacing any earlier one, for every test.
-    public static func register<T: Sendable>(_ value: T, for type: T.Type = T.self) {
+    public static func register<T: Sendable>(value: T, forType type: T.Type = T.self) {
         replace(type, with: DefaultValueFactory(value))
     }
 
     /// Registers `factory` to make the default for `type`, replacing any earlier one, for every test. Each unstubbed
     /// call gets a new value, so `type` needn't be `Sendable`: a class, or a tuple that holds one.
-    public static func register<T>(for type: T.Type = T.self, factory: @escaping @Sendable () -> T) {
+    public static func register<T>(forType type: T.Type = T.self, factory: @escaping @Sendable () -> T) {
         replace(type, with: DefaultValueFactory(factory))
     }
 

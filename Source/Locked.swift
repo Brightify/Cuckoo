@@ -6,7 +6,7 @@ import Foundation
 /// reach the value. The value itself may hold non-`Sendable` things (stub actions, recorded arguments),
 /// which is why the conformance can't be checked by the compiler.
 ///
-/// It uses `NSLock` so it works on Linux and on the iOS 17 / macOS 14 floor. `Synchronization.Mutex` would
+/// It uses `NSLock` so it works on Linux and on the iOS 16 / macOS 13 floor. `Synchronization.Mutex` would
 /// need iOS 18 / macOS 15.
 final class Locked<Value>: @unchecked Sendable {
     private let lock = NSLock()

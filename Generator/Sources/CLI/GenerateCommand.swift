@@ -41,6 +41,33 @@ struct GenerateCommand: AsyncParsableCommand {
     )
     var sourceEntries: [String] = []
 
+    @Option(
+        name: [.customLong("xcodeproj-source")],
+        help: """
+            A file of the Xcode target that a module's `xcodeproj` table names: the module, a tab and the path. With \
+            no path, the target has no files. Repeat it for each file. The build plugins pass these in Xcode.
+            """
+    )
+    var xcodeprojSourceEntries: [String] = []
+
+    @Option(
+        name: [.customLong("xcodeproj-sources-list")],
+        help: "A file of `--xcodeproj-source` values, one per line. The build plugins pass a long listing this way.",
+        completion: .file()
+    )
+    var xcodeprojSourcesListPath: String?
+
+    @Option(
+        name: [.customLong("swift-version")],
+        help: """
+            The Swift compiler the mocks are for, such as `6.0`. Before 6.2 they leave out `nonisolated(nonsending)` \
+            and `nonisolated` types and conformances, which older compilers don't have. By default, the compiler \
+            that built the generator, or a pre-6.2 one when CUCKOO_LEGACY_CONCURRENCY is set. The build plugins \
+            pass the compiler they're built with.
+            """
+    )
+    var swiftVersion: String?
+
     @Flag(help: "Include extra information during generation and in the generated code.")
     var verbose = false
 
@@ -51,9 +78,43 @@ struct GenerateCommand: AsyncParsableCommand {
     /// Generates with `environment` as the process's: the build plugins pass `PROJECT_DIR`, `CUCKOO_OVERRIDE_OUTPUT`,
     /// `CUCKOO_MODULE_NAME` and `CUCKOO_SOURCE_MODULE`(`_DIRECTORY`) this way.
     func run(environment: [String: String]) async throws {
+        let legacyConcurrency = try Self.isLegacyConcurrency(swiftVersion: swiftVersion, environment: environment)
         try await Logger.$level.withValue(verbose ? .verbose : .info) {
-            try await generate(environment: environment)
+            try await GeneratorHelper.$legacyConcurrency.withValue(legacyConcurrency) {
+                try await generate(environment: environment)
+            }
         }
+    }
+
+    /// Whether to write the mocks for a compiler before Swift 6.2: `--swift-version`, else `CUCKOO_LEGACY_CONCURRENCY`,
+    /// else the compiler that built the generator. A generator built with swift-syntax before 602 always does: it
+    /// formats its output by parsing it, and its parser doesn't know Swift 6.2's `nonisolated(nonsending)`.
+    static func isLegacyConcurrency(swiftVersion: String?, environment: [String: String]) throws -> Bool {
+        let requested: Bool
+        if let swiftVersion {
+            let parts = swiftVersion.split(separator: ".").map { Int($0) }
+            guard let major = parts.first ?? nil, parts.count <= 3, parts.allSatisfy({ $0 != nil }) else {
+                throw ValidationError("--swift-version takes a version such as 6.0, not '\(swiftVersion)'.")
+            }
+            let minor = parts.count > 1 ? parts[1] ?? 0 : 0
+            requested = (major, minor) < (6, 2)
+        } else if let value = environment["CUCKOO_LEGACY_CONCURRENCY"], !value.isEmpty, value != "0" {
+            requested = true
+        } else {
+            #if compiler(>=6.2)
+            requested = false
+            #else
+            requested = true
+            #endif
+        }
+        #if canImport(SwiftSyntax602)
+        return requested
+        #else
+        if !requested {
+            log(.warning, message: "This generator was built with swift-syntax before 602.0.0, which can't parse Swift 6.2's mocks, so it writes them for older compilers: they leave out `nonisolated(nonsending)` and `nonisolated` types and conformances. Resolve swift-syntax 602.0.0 or later for Swift 6.2's.")
+        }
+        return true
+        #endif
     }
 
     private func generate(environment: [String: String]) async throws {
@@ -100,6 +161,9 @@ struct GenerateCommand: AsyncParsableCommand {
         } else {
             try (sourcesListPath.map(Self.sourcesList(at:)) ?? []) + sourceEntries.map(Self.pluginSource(fromLine:))
         }
+        let xcodeprojSources = try Self.xcodeprojSources(
+            fromLines: (xcodeprojSourcesListPath.map(Self.lines(ofListAt:)) ?? []) + xcodeprojSourceEntries.map { Substring($0) }
+        )
 
         for warning in Cuckoofile.warnings(for: configurationFile.contents, module: requestedModuleName) {
             printToStandardError("warning: cuckoo: \(configurationFile.path): \(warning)\n")
@@ -110,7 +174,8 @@ struct GenerateCommand: AsyncParsableCommand {
             overriddenOutput: overriddenOutput,
             requestedModuleName: requestedModuleName,
             sourceModule: sourceModule,
-            pluginSources: pluginSources
+            pluginSources: pluginSources,
+            xcodeprojSources: xcodeprojSources
         )
 
         if modules.isEmpty {
@@ -238,13 +303,32 @@ struct GenerateCommand: AsyncParsableCommand {
     /// The files in a `--sources-list` file, one per line: a path, or a Swift module, a tab and a path. A relative
     /// path resolves against the current directory.
     static func sourcesList(at path: String) throws -> [Module.PluginSource] {
+        try lines(ofListAt: path).map(pluginSource(fromLine:))
+    }
+
+    /// The lines of a `--sources-list` or `--xcodeproj-sources-list` file.
+    static func lines(ofListAt path: String) throws -> [Substring] {
         let contents: String
         do {
             contents = try String(contentsOfFile: Path(path, expandingTilde: true).rawValue, encoding: .utf8)
         } catch {
             throw GenerateError.unreadableSourcesList(path: path, error)
         }
-        return contents.split(whereSeparator: \.isNewline).map(pluginSource(fromLine:))
+        return contents.split(whereSeparator: \.isNewline)
+    }
+
+    /// The files of `--xcodeproj-source` values, by module: each a module, a tab and a path, or no path for a module
+    /// whose target has no files. A relative path resolves against the current directory.
+    static func xcodeprojSources(fromLines lines: [Substring]) throws -> [String: [Path]] {
+        var sources: [String: [Path]] = [:]
+        for line in lines {
+            guard let tab = line.firstIndex(of: "\t") else {
+                throw GenerateError.invalidXcodeprojSource(String(line))
+            }
+            let path = line[line.index(after: tab)...]
+            sources[String(line[..<tab]), default: []] += path.isEmpty ? [] : [Path(String(path)).absolute]
+        }
+        return sources
     }
 
     /// One `--sources-list` line or `--source` value: a path, or a Swift module, a tab and a path.
@@ -263,6 +347,7 @@ struct GenerateCommand: AsyncParsableCommand {
         case missingConfiguration
         case unreadableSourcesList(path: String, any Error)
         case unreadableConfiguration(path: String, any Error)
+        case invalidXcodeprojSource(String)
 
         var description: String {
             switch self {
@@ -275,6 +360,8 @@ struct GenerateCommand: AsyncParsableCommand {
                 return "Failed to read the sources list at '\(path)': \(error)"
             case .unreadableConfiguration(let path, let error):
                 return "Failed to read the Cuckoofile at '\(path)': \(error)"
+            case .invalidXcodeprojSource(let line):
+                return "An --xcodeproj-source is a module, a tab and a path, not '\(line)'."
             }
         }
     }

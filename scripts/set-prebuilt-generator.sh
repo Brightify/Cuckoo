@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Points the plugins at a prebuilt generator `artifactbundle` instead of the source build (roadmap Phase 5 item 2),
-# by setting `prebuiltGenerator` in Package.swift.
+# Points the plugins at a prebuilt generator `artifactbundle` instead of the source build,
+# by setting `prebuiltGenerator` in both manifests, Package.swift and Package@swift-6.2.swift.
 #
 #   scripts/set-prebuilt-generator.sh remote <url> <checksum>   the release commit: the bundle attached to a release
 #   scripts/set-prebuilt-generator.sh local <path>              a bundle inside the package, to test it
@@ -17,11 +17,14 @@ case "${1:-}" in
 esac
 
 line='let prebuiltGenerator: GeneratorBinary? = nil'
-if [[ "$(grep -cxF "$line" Package.swift)" -ne 1 ]]; then
-    echo "Package.swift doesn't have exactly one line: $line" >&2
-    exit 1
-fi
 replacement="let prebuiltGenerator: GeneratorBinary? = $value"
-awk -v line="$line" -v replacement="$replacement" '$0 == line { print replacement; next } { print }' Package.swift > Package.swift.new
-mv Package.swift.new Package.swift
-echo "Package.swift: $replacement"
+# Package.swift is Swift 6.0's manifest, Package@swift-6.2.swift the one for 6.2 and later.
+for manifest in Package.swift Package@swift-6.2.swift; do
+    if [[ "$(grep -cxF "$line" "$manifest")" -ne 1 ]]; then
+        echo "$manifest doesn't have exactly one line: $line" >&2
+        exit 1
+    fi
+    awk -v line="$line" -v replacement="$replacement" '$0 == line { print replacement; next } { print }' "$manifest" > "$manifest.new"
+    mv "$manifest.new" "$manifest"
+    echo "$manifest: $replacement"
+done

@@ -3,6 +3,8 @@ import Cuckoo
 @testable import CuckooMocks
 @testable import CuckooTestSources
 
+// The `.cuckoo()` trait needs Swift 6.1.
+#if compiler(>=6.1)
 /// Stubbing and verifying operators, which the proxies name `operator` plus a word for each character.
 @Suite(.cuckoo())
 struct OperatorTests {
@@ -45,3 +47,4 @@ struct OperatorTests {
         verify(MockAmount.self).postfixOperatorPlusPlus(any())
     }
 }
+#endif

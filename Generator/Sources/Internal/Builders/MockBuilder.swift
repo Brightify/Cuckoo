@@ -47,15 +47,15 @@ enum MockBuilder {
             // Only primary associated types can constrain the existential.
             "any \(container.name)\(container.genericPrimaryAssociatedTypeArguments ?? "")"
         }
-        lines.append("    \(access)typealias CuckooMocksType = \(mocksType)")
-        lines.append("    \(access)typealias CuckooStubbing = \(container.derivedName("__StubbingProxy_"))")
-        lines.append("    \(access)typealias CuckooVerification = \(container.derivedName("__VerificationProxy_"))")
+        lines.append("    \(access)typealias MocksType = \(mocksType)")
+        lines.append("    \(access)typealias Stubbing = \(container.derivedName("__StubbingProxy_"))")
+        lines.append("    \(access)typealias Verification = \(container.derivedName("__VerificationProxy_"))")
         if container.declaresSelfTypealias {
             lines.append("    \(access)typealias \(SelfResolution.typealiasName) = \(container.mockName)")
         }
         if hasStaticMembers {
-            lines.append("    \(access)typealias CuckooStaticStubbing = \(container.derivedName("__StaticStubbingProxy_"))")
-            lines.append("    \(access)typealias CuckooStaticVerification = \(container.derivedName("__StaticVerificationProxy_"))")
+            lines.append("    \(access)typealias StaticStubbing = \(container.derivedName("__StaticStubbingProxy_"))")
+            lines.append("    \(access)typealias StaticVerification = \(container.derivedName("__StaticVerificationProxy_"))")
         }
         lines.append("")
         let unknownAttributes = container.asClass?.unknownAttributes ?? container.asProtocol?.unknownAttributes ?? []
@@ -94,11 +94,8 @@ enum MockBuilder {
             lines.append(contentsOf: container.outerScopeTypealiases.flatMap { $0.source(access: access).split(separator: "\n").map { "    \($0)" } })
             lines.append("")
         }
-        // Only a class mock can be created by `createMock`, whose manager it picks up: a class's initializer may call
-        // its members before a test could stub them.
-        lines.append(container.isClass
-            ? "    \(access)nonisolated let cuckooManager = Cuckoo.MockManager.preconfiguredManager(for: \(container.mockName).self) ?? Cuckoo.MockManager(hasParent: true)"
-            : "    \(access)nonisolated let cuckooManager = Cuckoo.MockManager(hasParent: false)")
+        // A mock created by `createMock` picks up the manager it prepared, with the stubs made in its closure.
+        lines.append("    \(access)nonisolated let cuckoo_manager = Cuckoo.MockManager.preconfiguredManager(for: \(container.mockName).self) ?? Cuckoo.MockManager(hasParent: \(container.isClass))")
         if let initializer = container.crossModuleInitializer(isActor: isActor) {
             lines.append("    \(initializer)")
         }
@@ -108,7 +105,7 @@ enum MockBuilder {
         if case .globalActor(let name)? = container.declaredIsolation, !isActor {
             // Checks that read the recorded calls of several mocks at once, such as `verifyNoMoreInteractions`,
             // can't take one mock's isolation, so they ask for it at run time.
-            lines.append("    \(access)nonisolated static var cuckooGlobalActor: (any Actor)? { \(name).shared }")
+            lines.append("    \(access)nonisolated static var cuckoo_globalActor: (any Actor)? { \(name).shared }")
         }
         lines.append("")
         lines.append(contentsOf: try defaultImplementation(of: container, isActor: isActor, usesTypeErasure: usesTypeErasure, globalActor: globalActor))
@@ -150,9 +147,9 @@ enum MockBuilder {
         // A class nonisolated because the type it's nested in is: the mock, in an extension of that type, wouldn't
         // infer it from the class.
         let isNonisolatedClass = container.asClass?.isolation == .nonisolated
-        let nonisolated = isActor ? "" : " nonisolated"
+        let nonisolated = isActor || GeneratorHelper.legacyConcurrency ? "" : " nonisolated"
         var header = container.accessibility.spaced
-        header += isNonisolatedProtocol || isNonisolatedClass ? "nonisolated " : ""
+        header += isNonisolatedProtocol || isNonisolatedClass ? GeneratorHelper.nonisolatedTypeModifier : ""
         header += isActor ? "actor" : "final class"
         header += " \(container.mockName)\(container.genericParametersString):"
         if let superclass = container.asProtocol?.superclass, !superclass.isEmpty {
@@ -174,13 +171,13 @@ enum MockBuilder {
         let generic = GeneratedNames.staticGenericParameter
         let enable = [
             "        cuckooDefaultImplementation.value = stub",
-            "        cuckooManager.enableDefaultImplementation()",
+            "        cuckoo_manager.enableDefaultStubImplementation()",
             "    }",
         ]
         if isActor {
             return [
-                "    \(access)nonisolated func enableDefaultImplementation(_ stub: CuckooMocksType) {",
-                "        cuckooManager.refuseActorDefaultImplementation()",
+                "    \(access)nonisolated func enableDefaultImplementation(_ stub: MocksType) {",
+                "        cuckoo_manager.refuseActorDefaultImplementation()",
                 "    }",
             ]
         }
@@ -209,14 +206,14 @@ enum MockBuilder {
             lines.append(contentsOf: container.conditionalOnGenericParameters { holding in
                 let requirements = container.genericProtocolRequirements(metatypes: false, holding: holding)
                 return ["    @\(globalActor) \(access)func enableDefaultImplementation<\(generic): \(container.name)>(_ stub: \(generic))\(Self.whereClause(requirements)) {",
-                        "        cuckooDefaultImplementation.value = \(caller)(stub, manager: cuckooManager)"] + enable.dropFirst()
+                        "        cuckooDefaultImplementation.value = \(caller)(stub, manager: cuckoo_manager)"] + enable.dropFirst()
             })
         } else {
             lines.append("")
             lines.append(contentsOf: container.conditionalOnGenericParameters { holding in
                 let requirements = container.genericProtocolRequirements(metatypes: true, holding: holding)
                 return ["    \(access)nonisolated func enableDefaultImplementation<\(generic): \(container.name) & SendableMetatype>(_ stub: \(generic))\(Self.whereClause(requirements)) {",
-                        "        cuckooDefaultImplementation.value = \(caller)(stub, manager: cuckooManager)"] + enable.dropFirst()
+                        "        cuckooDefaultImplementation.value = \(caller)(stub, manager: cuckoo_manager)"] + enable.dropFirst()
             })
         }
         return lines

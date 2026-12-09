@@ -54,9 +54,15 @@ protocol SendableService: Sendable {
 }
 
 /// Not `Sendable`, so an actor mock must hand it to a `then` closure without capturing it.
+#if compiler(>=6.1)
 nonisolated final class Ledger {
     var entries: [String] = []
 }
+#else
+final class Ledger {
+    var entries: [String] = []
+}
+#endif
 
 protocol LedgerStore: Actor {
     var ledger: Ledger { get set }

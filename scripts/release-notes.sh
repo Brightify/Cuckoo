@@ -3,7 +3,7 @@
 # heading. Fails if the section is missing or empty, so the Release workflow can check it before it tags anything.
 #
 # A relative link, such as the migration guide's, works in the repository but not on the release page, so it's
-# rewritten to the file at the version's tag in $GITHUB_REPOSITORY (nmcc24/Cuckoo by default): inline links and
+# rewritten to the file at the version's tag in $GITHUB_REPOSITORY (Brightify/Cuckoo by default): inline links and
 # images, with angle brackets or a title, and reference definitions. Absolute URLs, anchors and root-relative
 # paths are left alone.
 #
@@ -17,7 +17,7 @@ version="$1"
 
 notes="$(awk -v heading="## $version" '$0 == heading { found = 1; next } found && /^## / { exit } found' CHANGELOG.md)"
 [[ "$notes" =~ [^[:space:]] ]] || { echo "CHANGELOG.md has no section '## $version', or it's empty." >&2; exit 1; }
-repository="${GITHUB_REPOSITORY:-nmcc24/Cuckoo}"
+repository="${GITHUB_REPOSITORY:-Brightify/Cuckoo}"
 printf '%s\n' "$notes" | BASE="https://github.com/$repository/blob/$version/" \
   perl -pe '
     # An inline link or image, with or without angle brackets and a title: [text](path "title").

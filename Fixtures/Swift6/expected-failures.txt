@@ -8,3 +8,9 @@
 
 # Must fail: verifying a main-actor mock needs the main actor.
 51_VerifyMainActorMockOffActor: [fixture] call to main actor-isolated instance method 'render'
+
+# Cuckoo 2's names, which the mocks keep: a mock declares `Stubbing`, `Verification` and `MocksType` for Cuckoo, so a
+# mocked protocol with an associated type or nested type of one of those names, or a member that names a top-level
+# type of one of them unqualified, gets a mock that doesn't compile. Rename the type, or qualify it with its module.
+43_NameClashes
+69_TrackerRows

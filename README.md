@@ -1,7 +1,7 @@
 # Cuckoo
 ## Mock your Swift objects!
 
-[![Swift 6.2+](https://img.shields.io/badge/Swift-6.2%2B-orange?style=flat)](https://swift.org)
+[![Swift 6.0+](https://img.shields.io/badge/Swift-6.0%2B-orange?style=flat)](https://swift.org)
 [![SwiftPM](https://img.shields.io/badge/SwiftPM-ready-brightgreen?style=flat)](https://swift.org/package-manager)
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat)](LICENSE)
 
@@ -42,9 +42,9 @@ put a protocol in front of them.
 - Failure messages that show each call a member received and the argument that didn't match.
 
 ## Requirements
-- Swift 6.2 or later (Xcode 26 or later). The Swift 6 language mode is recommended; the mocks also compile in
-  the Swift 5 mode, which CI doesn't test.
-- iOS 17, macOS 14, tvOS 17 or watchOS 10, or Linux.
+- Swift 6.0 or later (Xcode 16 or later). The Swift 6 language mode is recommended; the mocks also compile in
+  the Swift 5 mode, which CI doesn't test. The `.cuckoo()` test trait needs Swift 6.1, and `defaultIsolation` Swift 6.2.
+- iOS 16, macOS 13, tvOS 16 or watchOS 9, or Linux.
 
 ## Documentation
 The documentation is a DocC catalog in [`Source/Cuckoo.docc`](Source/Cuckoo.docc). Build it with
@@ -76,7 +76,7 @@ development, follow these steps:
 
 The repository has three parts:
 - `Source`: the runtime and its DocC catalog.
-- `Generator`: the generator (`CuckooGenerator`), its build plugin and its tests.
+- `Generator`: the generator (`CuckooGenerator`), its build plugins and its tests.
 - `Tests`: the runtime's tests, in the Swift 6 mode like everything else.
 
 Thank you for your help!

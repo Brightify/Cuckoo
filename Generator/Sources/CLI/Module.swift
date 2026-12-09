@@ -6,6 +6,12 @@ final class Module: Sendable {
     let sources: [Path]?
     /// Whether `sources` are the files a build plugin listed, which are used as they are instead of as globs.
     let sourcesAreFromPlugin: Bool
+    /// The `xcodeproj` table, Cuckoo 2's way of mocking the files of an Xcode target, which the build plugins read
+    /// from the project in Xcode.
+    let xcodeproj: Xcodeproj?
+    /// The files of the `xcodeproj` table's target, which a build plugin passed with `--xcodeproj-source`, mocked
+    /// along with `sources`; nil when none passed them.
+    let xcodeprojSources: [Path]?
     /// The Swift module each of `sources` belongs to, from the table form of `sources`.
     let swiftModules: [Path: String]
     /// The Swift module the build plugin generates for, which the files in its directory belong to.
@@ -25,19 +31,33 @@ final class Module: Sendable {
     ///   - sourceModule: The Swift module the build plugin generates for. The table form of `sources` names the
     ///     modules explicitly instead.
     ///   - pluginSources: The source files of the targets the build plugin generates for. A module without
-    ///     `sources` mocks the files of the target with its name, or every file if no target has its name; one with
-    ///     `sources` keeps its own.
+    ///     `sources` or `xcodeproj` mocks the files of the target with its name, or every file if no target has its
+    ///     name and `pluginSourcesWithoutOwnName` allows it; one with `sources` keeps its own.
+    ///   - pluginSourcesWithoutOwnName: Whether a module without `sources` takes all of `pluginSources` when none has
+    ///     its name, as the build plugin's command for one module wants. With every module in one run, as for
+    ///     `CuckooPluginSingleFile`, each would mock the same files.
+    ///   - xcodeprojSources: The files of the target that the `xcodeproj` table names, which the build plugins pass
+    ///     in Xcode; nil when no plugin passed them.
     init(
         name: String,
         output: String?,
         overriddenOutput: String? = nil,
         sourceModule: SourceModule? = nil,
         pluginSources: [PluginSource]? = nil,
+        pluginSourcesWithoutOwnName: Bool = true,
+        xcodeprojSources: [Path]? = nil,
         configurationPath: Path,
         dto: DTO
     ) throws {
         if let xcodeproj = dto.xcodeproj {
-            throw ModuleInitError.xcodeprojRemoved(name: name, target: xcodeproj.target)
+            guard let target = xcodeproj.target?.trimmed, !target.isEmpty else {
+                throw ModuleInitError.missingXcodeprojTarget(name: name)
+            }
+            self.xcodeproj = Xcodeproj(target: target, path: xcodeproj.path)
+            self.xcodeprojSources = xcodeprojSources
+        } else {
+            self.xcodeproj = nil
+            self.xcodeprojSources = nil
         }
 
         guard overriddenOutput != nil || output != nil || dto.output != nil else {
@@ -50,15 +70,20 @@ final class Module: Sendable {
         self.publicImports = dto.publicImports?.map(\.trimmed) ?? []
         self.testableImports = dto.testableImports?.map(\.trimmed) ?? []
         // A relative source is a pattern under the Cuckoofile's directory, whose own name may have characters a
-        // pattern reads as wildcards, as `glob [v2]` does: it's escaped, so only the source's own are.
+        // pattern reads as wildcards, as `glob [v2]` does: it's escaped, so only the source's own are. With
+        // `glob = false`, a source is a path.
+        let glob = dto.options?.glob ?? true
         func path(_ source: String) -> Path {
-            Path(source.trimmed, expandingTilde: true).relative(to: Glob.escaped(configurationPath.parent.rawValue))
+            Path(source.trimmed, expandingTilde: true)
+                .relative(to: glob ? Glob.escaped(configurationPath.parent.rawValue) : configurationPath.parent.rawValue)
         }
-        self.sourcesAreFromPlugin = dto.sources == nil && pluginSources != nil
+        // A module with an `xcodeproj` table mocks its target's files, as in Cuckoo 2, not the plugin's.
+        let listedByPlugin = dto.xcodeproj == nil ? pluginSources : nil
+        self.sourcesAreFromPlugin = dto.sources == nil && listedByPlugin != nil
         switch dto.sources {
         case nil:
-            let ownSources = pluginSources?.filter { $0.swiftModule == name }
-            let listed = ownSources?.isEmpty == false ? ownSources : pluginSources
+            let ownSources = listedByPlugin?.filter { $0.swiftModule == name }
+            let listed = ownSources?.isEmpty == false || !pluginSourcesWithoutOwnName ? ownSources : listedByPlugin
             self.sources = listed?.map(\.path)
             self.swiftModules = Dictionary((listed ?? []).compactMap { source in source.swiftModule.map { (source.path, $0) } }) { first, _ in first }
             self.sourceModule = sourceModule
@@ -78,6 +103,8 @@ final class Module: Sendable {
         self.output = (overriddenOutput ?? dto.output ?? output)!
         self.filenameFormat = dto.filenameFormat
         self.options = Options(
+            glob: glob,
+            omitHeaders: dto.options?.omitHeaders ?? false,
             keepDocumentation: dto.options?.keepDocumentation ?? true,
             protocolsOnly: dto.options?.protocolsOnly ?? false,
             mockNaming: MockNaming(
@@ -124,6 +151,10 @@ final class Module: Sendable {
     }
 
     struct Options {
+        /// Whether `sources` are globs, as they are by default, or paths.
+        let glob: Bool
+        /// Whether to leave out the comment naming the source file before its mocks.
+        let omitHeaders: Bool
         let keepDocumentation: Bool
         let protocolsOnly: Bool
         let mockNaming: MockNaming
@@ -135,7 +166,7 @@ final class Module: Sendable {
     enum ModuleInitError: Error, CustomStringConvertible {
         case missingOutput(name: String)
         case wrongFilenameFormat
-        case xcodeprojRemoved(name: String, target: String?)
+        case missingXcodeprojTarget(name: String)
         case invalidMockNaming(name: String, reason: String)
         case invalidDefaultIsolation(name: String, value: String)
 
@@ -145,20 +176,23 @@ final class Module: Sendable {
                 return "Missing `output` parameter in module \(moduleName). Either define a global `output` or add `output` to the module."
             case .wrongFilenameFormat:
                 return "Filename format must contain \"{}\" to denote where to put the base filename."
-            case .xcodeprojRemoved(let name, let target):
-                let folder = target ?? name
-                let reading = target.map { " (it read the files of target \($0))" } ?? ""
-                return """
-                The `xcodeproj` option was removed in Cuckoo 3. List module \(name)'s files with `sources` instead, \
-                e.g. `sources = ["\(folder)/**/*.swift"]`\(reading). In an Xcode project, name the entry after the test \
-                target; in a package, the build plugin can instead mock the files of a dependency named like the entry.
-                """
+            case .missingXcodeprojTarget(let name):
+                return "Module \(name)'s `xcodeproj` table needs a `target`, the Xcode target whose files to mock."
             case .invalidMockNaming(let name, let reason):
                 return "Invalid mock naming in module \(name): \(reason)"
             case .invalidDefaultIsolation(let name, let value):
                 return "Invalid `defaultIsolation = \"\(value)\"` in module \(name): use \"MainActor\" or \"nonisolated\", as the module's own default isolation."
             }
         }
+    }
+}
+
+extension Module {
+    /// An `xcodeproj` table: the Xcode target whose files the module mocks, and the path of its project, which the
+    /// build plugins read.
+    struct Xcodeproj: Sendable {
+        let target: String
+        let path: String?
     }
 }
 
@@ -203,6 +237,10 @@ extension Module {
             let mockPrefix: String?
             let mockSuffix: String?
             let defaultIsolation: String?
+            var glob: Bool? = nil
+            var omitHeaders: Bool? = nil
+            /// Cuckoo 2's option, which is read but has no effect: mocks always override inherited members.
+            var enableInheritance: Bool? = nil
         }
 
         /// `sources`: an array of paths, or a table of them by the Swift module they belong to, e.g.
@@ -258,10 +296,11 @@ extension Module {
             }
         }
 
-        /// The `xcodeproj` table Cuckoo 2 read a target's files from. It's still decoded, so a
-        /// leftover one is reported instead of silently generating nothing.
+        /// The `xcodeproj` table: the Xcode target whose files to mock, and the path, relative to the Cuckoofile, of
+        /// its project or the folder that holds it. The build plugins read it from the Cuckoofile themselves.
         struct Xcodeproj: Decodable {
             let target: String?
+            var path: String? = nil
         }
     }
 }
@@ -273,6 +312,8 @@ extension Module: CustomDebugStringConvertible {
             "public imports:\(publicImports.map { "\n\t-\($0)" }.joined(separator: ", "))",
             "testable imports:\(testableImports.map { "\n\t-\($0)" }.joined(separator: ", "))",
             sources.map { "sources\(sourcesAreFromPlugin ? " (from the build plugin)" : ""):\($0.map { "\n\t-\($0.rawValue)" }.joined())" },
+            xcodeproj.map { "xcodeproj target: \($0.target)\($0.path.map { " in \($0)" } ?? "")" },
+            xcodeprojSources.map { "xcodeproj sources (from the build plugin):\($0.map { "\n\t-\($0.rawValue)" }.joined())" },
             "excluded types:\(exclude.map { "\n\t-\($0)" }.joined())",
             regexes.isEmpty ? nil : "regex:\(regexes.map { "\n\t-\($0)" }.joined())",
             "output: \(output)",
@@ -287,6 +328,8 @@ extension Module: CustomDebugStringConvertible {
 extension Module.Options: CustomDebugStringConvertible {
     var debugDescription: String {
         [
+            "glob: \(glob)",
+            "omit headers: \(omitHeaders)",
             "keep documentation: \(keepDocumentation)",
             "protocols only: \(protocolsOnly)",
             "mock prefix: \(mockNaming.prefix)",

@@ -62,14 +62,14 @@ enum NopImplStubBuilder {
         // A class nonisolated because the type it's nested in is: the stub, in an extension of that type, wouldn't
         // infer it from the class.
         guard let protocolDeclaration = container.asProtocol else {
-            return container.asClass?.isolation == .nonisolated ? "nonisolated final class" : "final class"
+            return container.asClass?.isolation == .nonisolated ? "\(GeneratorHelper.nonisolatedTypeModifier)final class" : "final class"
         }
         if protocolDeclaration.isActor { return "actor" }
         // The stub is explicitly `nonisolated`, so it doesn't take on the module's default isolation, unless it
         // takes on its declared superclass's.
         let isNonisolated = (protocolDeclaration.isolation == nil || protocolDeclaration.isolation == .nonisolated)
             && !protocolDeclaration.isSuperclassDeclared
-        return isNonisolated ? "nonisolated final class" : "final class"
+        return isNonisolated ? "\(GeneratorHelper.nonisolatedTypeModifier)final class" : "final class"
     }
 
     private static func inheritance(of container: any ContainerToken) -> String {

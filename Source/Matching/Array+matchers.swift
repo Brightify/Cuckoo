@@ -1,4 +1,4 @@
-extension Array: _Matchable where Element: _Matchable, Element == Element.MatchedType {
+extension Array: Matchable where Element: Matchable, Element == Element.MatchedType {
     /// The arguments it matches: `[Element]`.
     public typealias MatchedType = [Element]
 
@@ -11,7 +11,7 @@ extension Array: _Matchable where Element: _Matchable, Element == Element.Matche
     }
 }
 
-extension Array: _SendableMatchable where Element: _SendableMatchable, Element == Element.MatchedType {
+extension Array: SendableMatchable where Element: SendableMatchable, Element == Element.MatchedType {
     /// Matches an array of the same length whose elements each match the element at the same index.
     public var sendableMatcher: SendableMatcher<[Element]> {
         let matchers = map(\.sendableMatcher)
@@ -554,17 +554,18 @@ public func hasLength<C: Collection & SendableMetatype>(
 }
 
 /**
- * Matcher for collections of elements that checks if the collection's length is in a range, such as `1..<3`, `1...3`
- * or `2...`.
- * - parameter requiredLengthRange: The lengths that match, with the range's own bounds: `1..<3` matches 1 and 2.
+ * Matcher for collections of elements that checks if the collection is at between N and M elements long with the option to include the bounds as well (default).
+ * - parameter requiredLengthRange: Required length range of the matching collection.
+ * - parameter inclusive: Whether the length range bounds should be included.
  * - returns: SendableMatcher object.
  */
 public func hasLength<C: Collection & SendableMetatype>(
-    in requiredLengthRange: some RangeExpression<Int> & Sendable
+    inRange requiredLengthRange: CountableRange<Int>,
+    inclusive: Bool = true
 ) -> SendableMatcher<C> {
-    SendableMatcher { collection in
-        requiredLengthRange.contains(collection.count)
-    }
+    let atLeast: SendableMatcher<C> = hasLength(atLeast: requiredLengthRange.lowerBound, inclusive: inclusive)
+    let atMost: SendableMatcher<C> = hasLength(atMost: requiredLengthRange.upperBound, inclusive: inclusive)
+    return SendableMatcher { atLeast.matches($0) && atMost.matches($0) }
 }
 
 // MARK: - Predicates, shared by both kinds of each matcher.

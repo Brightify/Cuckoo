@@ -214,22 +214,132 @@ struct CuckoofileTests {
             mockPrefix = "Mock"
             mockSuffix = ""
             defaultIsolation = "MainActor"
+            glob = true
+            omitHeaders = false
+            enableInheritance = true
+
+            [modules.App.xcodeproj]
+            path = "."
+            target = "App"
             """).isEmpty)
     }
 
-    /// Cuckoo 2's `xcodeproj` table is still read, so it can be reported with what to write instead.
+    /// Cuckoo 2.4.0's README example, its comments' options set, reads without a warning or an error.
     @Test
-    func leftoverXcodeprojIsRejected() throws {
-        let error = try #require(throws: Cuckoofile.ParseError.self) {
-            try parse("""
-                [modules.App]
-                output = "Mocks.swift"
-                [modules.App.xcodeproj]
-                path = "Projects"
-                target = "App"
-                """)
+    func cuckoo2ReadmeExampleStillReads() throws {
+        let contents = """
+            output = "Tests/Swift/Generated/GeneratedMocks.swift"
+
+            [modules.MyProject]
+            output = "Tests/Swift/Generated/GeneratedMocks+MyProject.swift"
+            imports = ["Foundation"]
+            publicImports = ["ExampleModule"]
+            testableImports = ["RxSwift"]
+            sources = [
+                "Tests/Swift/Source/*.swift",
+            ]
+            exclude = ["ExcludedTestClass"]
+            regex = ""
+
+            [modules.MyProject.options]
+            glob = false
+            keepDocumentation = false
+            enableInheritance = false
+            protocolsOnly = true
+            omitHeaders = true
+
+            [modules.MyProject.xcodeproj]
+            path = "Generator"
+            target = "Cuckoonator"
+
+            [modules.AnotherProject]
+            """
+        #expect(Cuckoofile.warnings(for: contents).isEmpty)
+        let modules = try parse(contents)
+        let project = try #require(modules["MyProject"])
+        #expect(project.output == "Tests/Swift/Generated/GeneratedMocks+MyProject.swift")
+        #expect(project.sources?.map(\.rawValue) == ["/project/Tests/Swift/Source/*.swift"])
+        #expect(project.options.glob == false)
+        #expect(project.options.omitHeaders)
+        #expect(project.options.protocolsOnly)
+        #expect(project.xcodeproj?.target == "Cuckoonator")
+        #expect(modules["AnotherProject"]?.output == "Tests/Swift/Generated/GeneratedMocks.swift")
+    }
+
+    /// Cuckoo 2's `xcodeproj` table is read, and the files of its target that the build plugins pass in Xcode go to
+    /// the module of that name.
+    @Test
+    func xcodeprojTableGetsThePassedFiles() throws {
+        let contents = """
+            [modules.App]
+            output = "Mocks.swift"
+            [modules.App.xcodeproj]
+            path = "Projects"
+            target = "App"
+
+            [modules.Other]
+            output = "Mocks.swift"
+            sources = ["Other/*.swift"]
+            """
+        #expect(Cuckoofile.warnings(for: contents).isEmpty)
+        let passed = try GenerateCommand.xcodeprojSources(fromLines: ["App\t/project/App/A.swift", "App\t/project/App/B.swift", "Empty\t"])
+        #expect(passed == ["App": [Path("/project/App/A.swift"), Path("/project/App/B.swift")], "Empty": []])
+
+        let modules = try Cuckoofile.modules(
+            from: contents,
+            configurationPath: Self.configurationPath,
+            overriddenOutput: nil,
+            requestedModuleName: nil,
+            xcodeprojSources: passed
+        )
+        let app = try #require(modules.first { $0.name == "App" })
+        #expect(app.xcodeproj?.target == "App")
+        #expect(app.xcodeproj?.path == "Projects")
+        #expect(app.xcodeprojSources == [Path("/project/App/A.swift"), Path("/project/App/B.swift")])
+        let other = try #require(modules.first { $0.name == "Other" })
+        #expect(other.xcodeproj == nil)
+        #expect(other.xcodeprojSources == nil)
+
+        // Run by hand, no files are passed.
+        #expect(try parse(contents)["App"]?.xcodeprojSources == nil)
+
+        #expect(throws: (any Error).self) {
+            try GenerateCommand.xcodeprojSources(fromLines: ["/project/App/A.swift"])
         }
-        #expect(String(describing: error).contains("The `xcodeproj` option was removed in Cuckoo 3."))
+    }
+
+    /// The single-file plugin runs every module with one listing: a module without `sources` takes only the files of
+    /// the target with its name, not every file, which each such module would mock again.
+    @Test
+    func everyModuleTakesOnlyItsOwnPluginFiles() throws {
+        let contents = """
+            [modules.App]
+            [modules.Placeholder]
+            """
+        let listing = [
+            Module.PluginSource(path: Path("/project/Sources/App/A.swift"), swiftModule: "App"),
+            Module.PluginSource(path: Path("/project/Sources/Core/B.swift"), swiftModule: "Core"),
+        ]
+        let modules = try Cuckoofile.modules(
+            from: contents,
+            configurationPath: Self.configurationPath,
+            overriddenOutput: "/derived/GeneratedMocks.swift",
+            requestedModuleName: nil,
+            pluginSources: listing
+        )
+        #expect(modules.map(\.name) == ["App", "Placeholder"])
+        #expect(modules[0].sources == [Path("/project/Sources/App/A.swift")])
+        #expect(modules[1].sources == [])
+
+        // One module's command, as `CuckooPlugin` runs it, takes every file when none has its name.
+        let placeholder = try #require(try Cuckoofile.modules(
+            from: contents,
+            configurationPath: Self.configurationPath,
+            overriddenOutput: "/derived/GeneratedMocks.swift",
+            requestedModuleName: "Placeholder",
+            pluginSources: listing
+        ).first)
+        #expect(placeholder.sources == listing.map(\.path))
     }
 
     // MARK: Output
@@ -325,7 +435,7 @@ struct CuckoofileTests {
         "[modules.App]\noutput = \"Mocks.swift\"\nsources = \"Sources/*.swift\"",
         // A filename format without the `{}` placeholder.
         "[modules.App]\noutput = \"Mocks\"\nfilenameFormat = \"Mock\"",
-        // A leftover `xcodeproj` table, even without a target.
+        // An `xcodeproj` table without a target, which Cuckoo 2 rejected too.
         "[modules.App]\noutput = \"Mocks.swift\"\n[modules.App.xcodeproj]\npath = \".\"",
         // Not valid TOML.
         "[modules.App\noutput = \"Mocks.swift\"",
@@ -403,9 +513,8 @@ struct CuckoofileTests {
 
         let cuckoofile = try examples(in: "Cuckoofile")
         try #require(cuckoofile.count == 6)
-        // No example uses a key Cuckoo doesn't read, except Cuckoo 2's `xcodeproj` table, which is there to show the
-        // error it gives.
-        for example in gettingStarted + cuckoofile where !example.contains("xcodeproj") {
+        // No example uses a key Cuckoo doesn't read.
+        for example in gettingStarted + cuckoofile {
             #expect(Cuckoofile.warnings(for: example).isEmpty, "\(example)")
         }
 
@@ -422,13 +531,13 @@ struct CuckoofileTests {
         let byModule = try #require(try parse(cuckoofile[2], overriddenOutput: "/derived/Mocks.swift")["AppAndCore"])
         #expect(byModule.swiftModules.values.sorted() == ["App", "Core"])
 
-        let cuckoo2 = try #require(throws: Cuckoofile.ParseError.self) {
-            try parse(cuckoofile[3])
-        }
-        #expect(String(describing: cuckoo2).contains(#"sources = ["MyApp/**/*.swift"]"#))
+        let xcodeproj = try #require(try parse(cuckoofile[3], overriddenOutput: "/derived/Mocks.swift")["MyAppTests"])
+        #expect(xcodeproj.xcodeproj?.target == "MyApp")
+        #expect(xcodeproj.xcodeproj?.path == nil)
+        #expect(xcodeproj.sources == nil)
 
-        let cuckoo3 = try #require(try parse(cuckoofile[4])["MyApp"])
-        #expect(cuckoo3.sources?.map(\.rawValue) == ["/project/MyApp/**/*.swift", "/project/Shared/**/*.swift"])
+        let byHand = try #require(try parse(cuckoofile[4])["MyApp"])
+        #expect(byHand.sources?.map(\.rawValue) == ["/project/MyApp/**/*.swift", "/project/Shared/**/*.swift"])
 
         let xcodePlugin = try #require(try parse(cuckoofile[5], overriddenOutput: "/derived/Mocks.swift")["MyAppTests"])
         #expect(xcodePlugin.sources?.map(\.rawValue) == ["/project/MyApp/**/*.swift", "/project/Shared/**/*.swift"])

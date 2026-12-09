@@ -44,7 +44,7 @@ struct StubIsolation {
         // A nonisolated async closure runs on the caller's actor, like the member it stands in for, so
         // the call's non-`Sendable` arguments don't have to cross into the concurrent pool. An actor
         // mock's closure is isolated by its `isolated` parameter instead.
-        let execution = isAsync && sharing != .isolated && isolatedParameter == nil ? "nonisolated(nonsending) " : ""
+        let execution = isAsync && sharing != .isolated && isolatedParameter == nil ? GeneratorHelper.nonsendingModifier : ""
         return "\(execution)\(closureAttributes)\(input)\(effects.isEmpty ? "" : " \(effects)") -> \(output)"
     }
 

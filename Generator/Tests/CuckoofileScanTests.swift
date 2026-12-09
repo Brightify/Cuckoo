@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import CuckooGenerator
 
@@ -75,6 +76,59 @@ struct CuckoofileScanTests {
         #expect(cuckoofileEntry(named: "App", listsSourcesIn: "modules.App.sources = [\"a.swift\"]"))
         #expect(!cuckoofileEntry(named: "App", listsSourcesIn: "[modules.App]\nimports = [\"Foundation\"]"))
         #expect(!cuckoofileEntry(named: "App", listsSourcesIn: "[modules.Other]\nsources = [\"a.swift\"]"))
+    }
+
+    /// An `xcodeproj` table lists the files of its target, as `sources` do.
+    @Test
+    func xcodeprojCountsAsSources() {
+        #expect(cuckoofileEntry(named: "App", listsSourcesIn: "[modules.App.xcodeproj]\ntarget = \"App\""))
+        #expect(cuckoofileEntry(named: "App", listsSourcesIn: "[modules.App]\nxcodeproj = { target = \"App\" }"))
+        #expect(cuckoofileEntry(named: "App", listsSourcesIn: "modules.App.xcodeproj.target = \"App\""))
+        #expect(!cuckoofileEntry(named: "App", listsSourcesIn: "[modules.Other.xcodeproj]\ntarget = \"App\""))
+    }
+
+    @Test
+    func xcodeprojTablesAreReadInEachSpelling() {
+        let tables = cuckoofileXcodeprojs(in: #"""
+            [modules.Table]
+            sources = ["a.swift"]
+
+            [modules.Table.xcodeproj]
+            # Path to the folder with the .xcodeproj.
+            path = "Generator" # a comment
+            target = "Cuckoonator"
+
+            [modules.Inline]
+            xcodeproj = { "target" = 'My "App"', path = "Apps/My.xcodeproj" }
+
+            [modules.Other]
+            modules.Dotted.xcodeproj.target = "Escaped \"Name\""
+            """#)
+        #expect(tables == [
+            "Table": CuckoofileXcodeproj(target: "Cuckoonator", path: "Generator"),
+            "Inline": CuckoofileXcodeproj(target: #"My "App""#, path: "Apps/My.xcodeproj"),
+        ])
+        // A dotted key inside a table names a key of that table.
+        #expect(cuckoofileXcodeprojs(in: #"modules.Dotted.xcodeproj.target = "Escaped \"Name\"""#) == [
+            "Dotted": CuckoofileXcodeproj(target: #"Escaped "Name""#, path: nil),
+        ])
+    }
+
+    /// The plugin reads the targets of the project it builds: an `xcodeproj` table without a `path`, or with one to
+    /// that project or its folder, names it, but not one to another project.
+    @Test(arguments: [
+        (nil, true),
+        (".", true),
+        ("./", true),
+        ("App.xcodeproj", true),
+        ("../Project/App.xcodeproj", true),
+        ("/work/Project", true),
+        ("Other.xcodeproj", false),
+        ("Generator", false),
+        ("..", false),
+    ] as [(String?, Bool)])
+    func xcodeprojPathNamesTheProject(path: String?, names: Bool) {
+        #expect(xcodeprojPath(path, namesProject: "App", in: URL(filePath: "/work/Project", directoryHint: .isDirectory)) == names)
     }
 
     /// An entry that no target can generate, such as a misspelled module, is a warning naming it.

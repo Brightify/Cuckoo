@@ -2,18 +2,18 @@
 /// so they live in the current task's ``StaticStubs`` registry, one manager per mock type.
 public protocol StaticMock: __CuckooHasGlobalActor {
     /// The proxy `stub(MockX.self)` hands to its block, with one stubbing member per static member.
-    associatedtype CuckooStaticStubbing: StubbingProxy
+    associatedtype StaticStubbing: StubbingProxy
     /// The proxy `verify(MockX.self)` returns, with one verifying member per static member.
-    associatedtype CuckooStaticVerification: VerificationProxy
+    associatedtype StaticVerification: VerificationProxy
 
     /// Whether the mocked type is a class, whose real static members can be called.
-    static var cuckooHasSuperclass: Bool { get }
+    static var cuckoo_hasSuperclass: Bool { get }
 }
 
 public extension StaticMock {
     /// The manager for this mock type's static members in the current ``StaticStubs`` scope.
-    static var cuckooStaticManager: MockManager {
-        StaticStubs.manager(for: Self.self, hasParent: cuckooHasSuperclass)
+    static var cuckoo_staticManager: MockManager {
+        StaticStubs.manager(for: Self.self, hasParent: cuckoo_hasSuperclass)
     }
 }
 
@@ -60,6 +60,8 @@ public func withStaticStubs<R>(_ body: () throws -> R) rethrows -> R {
     try StaticStubs.$current.withValue(StaticStubs(), operation: body)
 }
 
+#if compiler(>=6.2)
+#if !CUCKOO_LEGACY_CONCURRENCY
 /// Runs `body` with a fresh registry for static members' stubs and calls, for XCTest or any code outside a
 /// Swift Testing test that has the `.cuckoo()` trait.
 public nonisolated(nonsending) func withStaticStubs<R>(
@@ -67,3 +69,20 @@ public nonisolated(nonsending) func withStaticStubs<R>(
 ) async rethrows -> R {
     try await StaticStubs.$current.withValue(StaticStubs(), operation: body)
 }
+#endif
+#endif
+#if !compiler(>=6.2) || CUCKOO_LEGACY_CONCURRENCY
+/// Runs `body` with a fresh registry for static members' stubs and calls, for XCTest or any code outside a
+/// Swift Testing test that has the `.cuckoo()` trait.
+public func withStaticStubs<R>(
+    _ body: () async throws -> R,
+    isolation: isolated (any Actor)? = #isolation
+) async rethrows -> R {
+    #if compiler(>=6.2)
+    // Only `CUCKOO_LEGACY_CONCURRENCY` builds reach this on 6.2, where the `isolation:` overload is deprecated.
+    try await StaticStubs.$current.withValue(StaticStubs()) { try await body() }
+    #else
+    try await StaticStubs.$current.withValue(StaticStubs(), operation: body, isolation: isolation)
+    #endif
+}
+#endif

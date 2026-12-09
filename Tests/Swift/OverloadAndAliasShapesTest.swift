@@ -205,7 +205,7 @@ struct OverloadAndAliasShapesTests {
             when(stub.async.get).thenReturn(true)
             when(stub.value()).thenReturn(1)
         }
-        when(await mock.cuckooStubbingProxy().value()).thenReturn(2)
+        when(await mock.getStubbingProxy().value()).thenReturn(2)
 
         let synchronous = { mock.value() }()
         let asynchronous = await mock.value()
@@ -269,6 +269,8 @@ struct OverloadAndAliasShapesTests {
     }
 }
 
+// The `.cuckoo()` trait needs Swift 6.1, and the loader `nonisolated(nonsending)`, Swift 6.2.
+#if compiler(>=6.2) && !CUCKOO_LEGACY_CONCURRENCY
 /// A public protocol's proxies aren't `Sendable`, as an internal one's are implicitly: a test on the main actor
 /// stubs and verifies both overloads without sending them anywhere.
 @Suite(.cuckoo())
@@ -324,3 +326,4 @@ struct OverloadsOnTheMainActorTests {
         verifyNoMoreInteractions(MockPublicOverloadedLoader.self)
     }
 }
+#endif

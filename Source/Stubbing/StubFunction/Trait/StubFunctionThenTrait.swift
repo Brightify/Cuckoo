@@ -14,3 +14,7 @@ public extension StubFunctionThenTrait {
         return self
     }
 }
+
+/// Cuckoo 2's stubbing handle for a throwing member's `then`, now the same as ``StubFunctionThenTrait``: its
+/// `then` closure throws when the member does.
+public typealias StubFunctionThenThrowingTrait = StubFunctionThenTrait

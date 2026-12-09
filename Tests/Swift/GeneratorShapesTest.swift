@@ -47,6 +47,7 @@ struct GeneratorShapesTest {
         verify(mock).run(isolation: any())
     }
 
+    #if compiler(>=6.2) && !CUCKOO_LEGACY_CONCURRENCY
     /// `nonisolated(nonsending)` and `@concurrent` members are stubbed and verified like any async member.
     @Test
     func nonsendingAndConcurrentMembers() async {
@@ -63,6 +64,7 @@ struct GeneratorShapesTest {
         verify(mock).load()
         verify(mock).compute()
     }
+    #endif
 
     /// A plain protocol's `@MainActor` members are stubbed and called on the main actor.
     @Test

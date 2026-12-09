@@ -7,6 +7,7 @@ protocol EventFeed {
     func updates() -> any AsyncSequence<Int, Never>
 }
 
+#if compiler(>=6.2)
 @available(macOS 26, iOS 26, tvOS 26, watchOS 26, *)
 class InlineBuffer<let Count: Int> {
     init() {}
@@ -15,6 +16,7 @@ class InlineBuffer<let Count: Int> {
         values[0]
     }
 }
+#endif
 
 protocol DebugReporting {
     #if DEBUG

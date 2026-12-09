@@ -3,6 +3,8 @@ import Testing
 @testable import CuckooMocks
 @testable import CuckooTestSources
 
+// The `.cuckoo()` trait needs Swift 6.1.
+#if compiler(>=6.1)
 /// Stubbing and verifying static and class members. Each test gets its own registry from the `.cuckoo()` trait.
 @Suite(.cuckoo())
 struct StaticMemberTests {
@@ -186,7 +188,7 @@ struct StaticMemberTests {
     func staticMembersRefuseADefaultImplementation() {
         let failures = Locked<[String]>([])
         CuckooConfiguration.$current.withValue(CuckooConfiguration(failureHandler: { failure in failures.withLock { $0.append(failure.message) } })) {
-            MockStaticFactory.cuckooStaticManager.enableDefaultImplementation()
+            MockStaticFactory.cuckoo_staticManager.enableDefaultStubImplementation()
         }
         stub(MockStaticFactory.self) { stub in
             when(stub.count.get).thenReturn(3)
@@ -203,4 +205,4 @@ struct StaticMemberTests {
         #expect(reported.last?.hasPrefix("No stub for the getter of name.") == true)
     }
 }
-
+#endif

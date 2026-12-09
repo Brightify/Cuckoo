@@ -33,7 +33,7 @@ public struct ProtocolToBeStubbedProperty<MOCK: ProtocolMock, T, GET, SET, SHARI
 
 extension ProtocolToBeStubbedProperty where SHARING == StubSharing.Confined {
     /// The setter's stubbing handle, for assignments whose new value matches `matcher`.
-    public func set<M: _Matchable>(_ matcher: M) -> ProtocolStubNoReturnFunction<T, SET, SHARING> where M.MatchedType == T {
+    public func set<M: Matchable>(_ matcher: M) -> ProtocolStubNoReturnFunction<T, SET, SHARING> where M.MatchedType == T {
         ProtocolStubNoReturnFunction(
             stub: manager.createStub(
                 for: MOCK.self,
@@ -46,7 +46,7 @@ extension ProtocolToBeStubbedProperty where SHARING == StubSharing.Confined {
 
 extension ProtocolToBeStubbedProperty where SHARING == StubSharing.Isolated {
     /// The setter's stubbing handle, for assignments whose new value matches `matcher`.
-    public func set<M: _Matchable>(_ matcher: M) -> ProtocolStubNoReturnFunction<T, SET, SHARING> where M.MatchedType == T {
+    public func set<M: Matchable>(_ matcher: M) -> ProtocolStubNoReturnFunction<T, SET, SHARING> where M.MatchedType == T {
         ProtocolStubNoReturnFunction(
             stub: manager.createStub(
                 for: MOCK.self,
@@ -60,7 +60,7 @@ extension ProtocolToBeStubbedProperty where SHARING == StubSharing.Isolated {
 extension ProtocolToBeStubbedProperty where SHARING == StubSharing.Shared {
     /// The setter's stubbing handle, for assignments whose new value matches `matcher`. Calls can come from
     /// any task, so `matcher` must be `Sendable`.
-    public func set<M: _SendableMatchable>(_ matcher: M) -> ProtocolStubNoReturnFunction<T, SET, SHARING> where M.MatchedType == T {
+    public func set<M: SendableMatchable>(_ matcher: M) -> ProtocolStubNoReturnFunction<T, SET, SHARING> where M.MatchedType == T {
         ProtocolStubNoReturnFunction(
             stub: manager.createStub(
                 for: MOCK.self,
@@ -108,7 +108,7 @@ public protocol ToBeStubbedOptionalProperty: ToBeStubbedReadOnlyProperty where G
 
 extension ClassToBeStubbedProperty where SHARING == StubSharing.Confined {
     /// The setter's stubbing handle, for assignments whose new value matches `matcher`.
-    public func set<M: _Matchable>(_ matcher: M) -> ClassStubNoReturnFunction<T, SET, SHARING> where M.MatchedType == T {
+    public func set<M: Matchable>(_ matcher: M) -> ClassStubNoReturnFunction<T, SET, SHARING> where M.MatchedType == T {
         ClassStubNoReturnFunction(
             stub: manager.createStub(
                 for: MOCK.self,
@@ -121,7 +121,7 @@ extension ClassToBeStubbedProperty where SHARING == StubSharing.Confined {
 
 extension ClassToBeStubbedProperty where SHARING == StubSharing.Isolated {
     /// The setter's stubbing handle, for assignments whose new value matches `matcher`.
-    public func set<M: _Matchable>(_ matcher: M) -> ClassStubNoReturnFunction<T, SET, SHARING> where M.MatchedType == T {
+    public func set<M: Matchable>(_ matcher: M) -> ClassStubNoReturnFunction<T, SET, SHARING> where M.MatchedType == T {
         ClassStubNoReturnFunction(
             stub: manager.createStub(
                 for: MOCK.self,
@@ -135,7 +135,7 @@ extension ClassToBeStubbedProperty where SHARING == StubSharing.Isolated {
 extension ClassToBeStubbedProperty where SHARING == StubSharing.Shared {
     /// The setter's stubbing handle, for assignments whose new value matches `matcher`. Calls can come from
     /// any task, so `matcher` must be `Sendable`.
-    public func set<M: _SendableMatchable>(_ matcher: M) -> ClassStubNoReturnFunction<T, SET, SHARING> where M.MatchedType == T {
+    public func set<M: SendableMatchable>(_ matcher: M) -> ClassStubNoReturnFunction<T, SET, SHARING> where M.MatchedType == T {
         ClassStubNoReturnFunction(
             stub: manager.createStub(
                 for: MOCK.self,
@@ -178,7 +178,7 @@ public struct ProtocolToBeStubbedOptionalProperty<MOCK: ProtocolMock, T, GET, SE
 
 extension ProtocolToBeStubbedOptionalProperty where SHARING == StubSharing.Confined {
     /// The setter's stubbing handle, for assignments whose new value matches `matcher`.
-    public func set<M: _OptionalMatchable>(_ matcher: M) -> ProtocolStubNoReturnFunction<T?, SET, SHARING> where M.OptionalMatchedType == T {
+    public func set<M: OptionalMatchable>(_ matcher: M) -> ProtocolStubNoReturnFunction<T?, SET, SHARING> where M.OptionalMatchedType == T {
         ProtocolStubNoReturnFunction(
             stub: manager.createStub(
                 for: MOCK.self,
@@ -191,7 +191,7 @@ extension ProtocolToBeStubbedOptionalProperty where SHARING == StubSharing.Confi
 
 extension ProtocolToBeStubbedOptionalProperty where SHARING == StubSharing.Isolated {
     /// The setter's stubbing handle, for assignments whose new value matches `matcher`.
-    public func set<M: _OptionalMatchable>(_ matcher: M) -> ProtocolStubNoReturnFunction<T?, SET, SHARING> where M.OptionalMatchedType == T {
+    public func set<M: OptionalMatchable>(_ matcher: M) -> ProtocolStubNoReturnFunction<T?, SET, SHARING> where M.OptionalMatchedType == T {
         ProtocolStubNoReturnFunction(
             stub: manager.createStub(
                 for: MOCK.self,
@@ -205,7 +205,7 @@ extension ProtocolToBeStubbedOptionalProperty where SHARING == StubSharing.Isola
 extension ProtocolToBeStubbedOptionalProperty where SHARING == StubSharing.Shared {
     /// The setter's stubbing handle, for assignments whose new value matches `matcher`. Calls can come from
     /// any task, so `matcher` must be `Sendable`.
-    public func set<M: _SendableOptionalMatchable>(_ matcher: M) -> ProtocolStubNoReturnFunction<T?, SET, SHARING> where M.OptionalMatchedType == T {
+    public func set<M: SendableOptionalMatchable>(_ matcher: M) -> ProtocolStubNoReturnFunction<T?, SET, SHARING> where M.OptionalMatchedType == T {
         ProtocolStubNoReturnFunction(
             stub: manager.createStub(
                 for: MOCK.self,
@@ -248,7 +248,7 @@ public struct ClassToBeStubbedOptionalProperty<MOCK: ClassMock, T, GET, SET, SHA
 
 extension ClassToBeStubbedOptionalProperty where SHARING == StubSharing.Confined {
     /// The setter's stubbing handle, for assignments whose new value matches `matcher`.
-    public func set<M: _OptionalMatchable>(_ matcher: M) -> ClassStubNoReturnFunction<T?, SET, SHARING> where M.OptionalMatchedType == T {
+    public func set<M: OptionalMatchable>(_ matcher: M) -> ClassStubNoReturnFunction<T?, SET, SHARING> where M.OptionalMatchedType == T {
         ClassStubNoReturnFunction(
             stub: manager.createStub(
                 for: MOCK.self,
@@ -261,7 +261,7 @@ extension ClassToBeStubbedOptionalProperty where SHARING == StubSharing.Confined
 
 extension ClassToBeStubbedOptionalProperty where SHARING == StubSharing.Isolated {
     /// The setter's stubbing handle, for assignments whose new value matches `matcher`.
-    public func set<M: _OptionalMatchable>(_ matcher: M) -> ClassStubNoReturnFunction<T?, SET, SHARING> where M.OptionalMatchedType == T {
+    public func set<M: OptionalMatchable>(_ matcher: M) -> ClassStubNoReturnFunction<T?, SET, SHARING> where M.OptionalMatchedType == T {
         ClassStubNoReturnFunction(
             stub: manager.createStub(
                 for: MOCK.self,
@@ -275,7 +275,7 @@ extension ClassToBeStubbedOptionalProperty where SHARING == StubSharing.Isolated
 extension ClassToBeStubbedOptionalProperty where SHARING == StubSharing.Shared {
     /// The setter's stubbing handle, for assignments whose new value matches `matcher`. Calls can come from
     /// any task, so `matcher` must be `Sendable`.
-    public func set<M: _SendableOptionalMatchable>(_ matcher: M) -> ClassStubNoReturnFunction<T?, SET, SHARING> where M.OptionalMatchedType == T {
+    public func set<M: SendableOptionalMatchable>(_ matcher: M) -> ClassStubNoReturnFunction<T?, SET, SHARING> where M.OptionalMatchedType == T {
         ClassStubNoReturnFunction(
             stub: manager.createStub(
                 for: MOCK.self,

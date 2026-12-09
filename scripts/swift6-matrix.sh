@@ -7,7 +7,8 @@
 # Usage: scripts/swift6-matrix.sh [extra swiftc flags, e.g. -default-isolation MainActor]
 # Fixtures listed in Fixtures/Swift6/expected-failures.txt are expected to fail. SWIFT6_MATRIX_EXPECTED
 # names another list, e.g. Fixtures/Swift6/expected-failures-default-mainactor.txt for that mode.
-# Fixtures/Swift6/expected-failures-swift-X.Y.txt adds the fixtures that fail only on Swift X.Y, in every mode.
+# Fixtures/Swift6/expected-failures-swift-X.Y.txt adds the fixtures that fail only on Swift X.Y, in every mode, and
+# Fixtures/Swift6/expected-failures-legacy.txt the ones whose pre-6.2 mocks fail (Swift 6.0, 6.1, CUCKOO_LEGACY_CONCURRENCY).
 # A line may name the error the fixture must fail with, `name: text`; it then counts as a new failure unless every
 # error is located in the fixture or its mock and contains that text, so an expected failure can't hide another.
 # A fixture whose mock compiles with warnings matches the text against those warnings instead.
@@ -50,7 +51,7 @@ if command -v xcrun >/dev/null; then
   SDK="$(xcrun --sdk macosx --show-sdk-path)" || exit 2
   P="$(xcrun --sdk macosx --show-sdk-platform-path)/Developer" || exit 2
   SWIFTC=(xcrun --sdk macosx swiftc -sdk "$SDK")
-  MOD_FLAGS+=(-F "$P/Library/Frameworks" -I "$P/usr/lib" -target "$(uname -m)-apple-macos14")
+  MOD_FLAGS+=(-F "$P/Library/Frameworks" -I "$P/usr/lib" -target "$(uname -m)-apple-macos13")
 else
   SWIFTC=(swiftc)
 fi
@@ -60,6 +61,11 @@ SWIFT_VERSION="$("${SWIFTC[@]}" --version 2>&1 | sed -nE 's/.*Swift version ([0-
 VERSION_EXPECTED="$ROOT/Fixtures/Swift6/expected-failures-swift-$SWIFT_VERSION.txt"
 if [[ -f "$VERSION_EXPECTED" ]]; then
   EXPECTED_FAILURES+=$'\n'"$(grep -v '^#' "$VERSION_EXPECTED" || true)"
+fi
+# Mocks for compilers before Swift 6.2, which CUCKOO_LEGACY_CONCURRENCY also makes the newest one write.
+LEGACY_EXPECTED="$ROOT/Fixtures/Swift6/expected-failures-legacy.txt"
+if [[ -n "${CUCKOO_LEGACY_CONCURRENCY:-}" || "$SWIFT_VERSION" == "6.0" || "$SWIFT_VERSION" == "6.1" ]] && [[ -f "$LEGACY_EXPECTED" ]]; then
+  EXPECTED_FAILURES+=$'\n'"$(grep -v '^#' "$LEGACY_EXPECTED" || true)"
 fi
 
 # A module built with `-default-isolation MainActor` says so in its Cuckoofile, so the mocks match its types.

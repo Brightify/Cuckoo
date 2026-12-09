@@ -99,17 +99,137 @@ func inlineTableKeys(_ value: Substring) -> [String] {
     return keys.filter { !$0.isEmpty }
 }
 
-/// Whether the Cuckoofile entry `name` lists its own `sources`, in a `[modules.name]` table, a
-/// `[modules.name.sources]` table, a dotted `modules.name.sources` or `sources.Module` key or an inline table. It
-/// reads the lines rather than the TOML, since a plugin can't depend on a parser; a wrong yes only costs a
-/// generator run.
+/// Whether the Cuckoofile entry `name` lists its own `sources`, or an `xcodeproj` target to read them from as in
+/// Cuckoo 2, in a `[modules.name]` table, a `[modules.name.sources]` or `[modules.name.xcodeproj]` table, a dotted
+/// `modules.name.sources` or `sources.Module` key or an inline table. It reads the lines rather than the TOML, since
+/// a plugin can't depend on a parser; a wrong yes only costs a generator run.
 func cuckoofileEntry(named name: String, listsSourcesIn configuration: String) -> Bool {
-    let sources = ["modules", name, "sources"]
+    let keys = ["sources", "xcodeproj"]
     return cuckoofileKeyLines(configuration).contains { line in
         // An inline table, `App = { sources = [...] }`, or the whole `modules` table on one line, counts if it
-        // mentions `sources` at all.
-        line.key.starts(with: sources) || ((line.key == ["modules", name] || line.key == ["modules"]) && withoutComment(line.value).contains("sources"))
+        // mentions `sources` or `xcodeproj` at all.
+        keys.contains { line.key.starts(with: ["modules", name, $0]) }
+            || ((line.key == ["modules", name] || line.key == ["modules"]) && keys.contains { withoutComment(line.value).contains($0) })
     }
+}
+
+/// A Cuckoofile entry's `xcodeproj` table, Cuckoo 2's way of mocking an Xcode target's files: the target, and the
+/// path, relative to the Cuckoofile, of the folder that holds the project or of its `.xcodeproj`.
+struct CuckoofileXcodeproj: Equatable {
+    var target: String?
+    var path: String?
+}
+
+/// The entries' `xcodeproj` tables, by entry: a `[modules.App.xcodeproj]` table, dotted `modules.App.xcodeproj.target`
+/// keys, or an inline `xcodeproj = { target = "App" }`. A table inside a one-line entry, `App = { xcodeproj = … }`,
+/// isn't read; the generator then says it got no files for it.
+func cuckoofileXcodeprojs(in configuration: String) -> [String: CuckoofileXcodeproj] {
+    var tables: [String: CuckoofileXcodeproj] = [:]
+    for line in cuckoofileKeyLines(configuration) where line.key.count >= 3 && line.key[0] == "modules" && line.key[2] == "xcodeproj" {
+        var table = tables[line.key[1]] ?? CuckoofileXcodeproj()
+        switch line.key.dropFirst(3).first {
+        case nil:
+            let values = inlineTableStringValues(withoutComment(line.value))
+            table.target = values["target"] ?? table.target
+            table.path = values["path"] ?? table.path
+        case "target" where line.key.count == 4:
+            table.target = tomlStringLiteral(line.value)?.value
+        case "path" where line.key.count == 4:
+            table.path = tomlStringLiteral(line.value)?.value
+        default:
+            break
+        }
+        tables[line.key[1]] = table
+    }
+    return tables
+}
+
+/// Whether an `xcodeproj` table's `path` names the Xcode project `projectName` in `projectDirectory`, the folder of
+/// the Cuckoofile the plugin reads: no `path`, a path to that folder, or one to its `<projectName>.xcodeproj`. A
+/// path to another project doesn't: the plugin only sees the targets of the project it builds.
+func xcodeprojPath(_ path: String?, namesProject projectName: String, in projectDirectory: URL) -> Bool {
+    guard let path else { return true }
+    func standardized(_ url: URL) -> String {
+        var path = url.standardizedFileURL.path(percentEncoded: false)
+        while path.count > 1 && path.hasSuffix("/") {
+            path.removeLast()
+        }
+        return path
+    }
+    let expanded = (path as NSString).expandingTildeInPath
+    let url = expanded.hasPrefix("/") ? URL(filePath: expanded) : projectDirectory.appending(path: expanded)
+    let resolved = standardized(url)
+    let directory = standardized(projectDirectory)
+    return resolved == directory || resolved == directory + "/" + projectName + ".xcodeproj"
+}
+
+/// The string at the start of `text`, after any spaces, in double or single quotes, and the index after its closing
+/// quote; nil if there's none.
+func tomlStringLiteral(_ text: Substring) -> (value: String, end: Substring.Index)? {
+    let text = text.drop { $0 == " " || $0 == "\t" }
+    guard let quote = text.first, quote == "\"" || quote == "'" else { return nil }
+    var value = ""
+    var index = text.index(after: text.startIndex)
+    while index < text.endIndex {
+        let character = text[index]
+        if character == quote {
+            return (value, text.index(after: index))
+        }
+        // A basic string's backslash escapes the character after it; a literal one, in single quotes, has none.
+        if quote == "\"", character == "\\" {
+            let escaped = text.index(after: index)
+            guard escaped < text.endIndex else { return nil }
+            switch text[escaped] {
+            case "n": value.append("\n")
+            case "t": value.append("\t")
+            default: value.append(text[escaped])
+            }
+            index = text.index(after: escaped)
+            continue
+        }
+        value.append(character)
+        index = text.index(after: index)
+    }
+    return nil
+}
+
+/// The string values at the top level of an inline table, `{ target = "App", path = "." }`, by key.
+func inlineTableStringValues(_ value: Substring) -> [String: String] {
+    var values: [String: String] = [:]
+    var depth = 0
+    var keyStart: Substring.Index?
+    var index = value.startIndex
+    while index < value.endIndex {
+        let character = value[index]
+        switch character {
+        case "\"", "'":
+            // A quoted key, which `tomlKeySegments` reads with the rest of the key, or a value that isn't read.
+            guard let string = tomlStringLiteral(value[index...]) else { return values }
+            index = string.end
+            continue
+        case "{", "[":
+            depth += 1
+            if depth == 1, character == "{" { keyStart = value.index(after: index) }
+        case "}", "]":
+            depth -= 1
+        case ",":
+            if depth == 1 { keyStart = value.index(after: index) }
+        case "=":
+            if depth == 1, let start = keyStart {
+                let key = tomlKeySegments(value[start..<index], endingAt: "=").first ?? ""
+                keyStart = nil
+                if let string = tomlStringLiteral(value[value.index(after: index)...]) {
+                    values[key] = string.value
+                    index = string.end
+                    continue
+                }
+            }
+        default:
+            break
+        }
+        index = value.index(after: index)
+    }
+    return values
 }
 
 /// Whether a line inside a multi-line string closes it: three of its quotes in a row, which up to two more may come

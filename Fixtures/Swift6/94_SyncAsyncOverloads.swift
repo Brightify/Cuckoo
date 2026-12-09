@@ -177,7 +177,7 @@ func useOverloadsInAsyncCode() async throws {
         when(stub.async()).thenReturn(1)
         when(stub.value()).thenReturn(1)
     }
-    when(await named.cuckooStubbingProxy().value()).thenReturn(2)
+    when(await named.getStubbingProxy().value()).thenReturn(2)
     await verify(named, never()).value()
 }
 

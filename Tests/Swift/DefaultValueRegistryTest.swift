@@ -15,7 +15,7 @@ struct DefaultValueRegistryTest {
 
     @Test
     func reset() {
-        DefaultValueRegistry.register([Marker(value: 1)], for: [Marker].self)
+        DefaultValueRegistry.register(value: [Marker(value: 1)], forType: [Marker].self)
         DefaultValueRegistry.reset()
         #expect(DefaultValueRegistry.defaultValue(for: [Marker].self) == [])
     }
@@ -44,9 +44,9 @@ struct DefaultValueRegistryTest {
         }
         let replaced = Locked(false)
         let removed = Locked(false)
-        DefaultValueRegistry.register(QueriesRegistryOnDeinit(released: replaced))
+        DefaultValueRegistry.register(value: QueriesRegistryOnDeinit(released: replaced))
 
-        DefaultValueRegistry.register(QueriesRegistryOnDeinit(released: removed))
+        DefaultValueRegistry.register(value: QueriesRegistryOnDeinit(released: removed))
         #expect(replaced.withLock { $0 })
 
         DefaultValueRegistry.reset()
@@ -56,7 +56,7 @@ struct DefaultValueRegistryTest {
     @Test
     func aFactoryMakesANewValueForEachCall() {
         final class Box {}
-        DefaultValueRegistry.register(for: Box.self) { Box() }
+        DefaultValueRegistry.register(forType: Box.self) { Box() }
         let first = DefaultValueRegistry.defaultValue(for: Box.self)
         let second = DefaultValueRegistry.defaultValue(for: Box.self)
         #expect(first !== second)
@@ -91,35 +91,35 @@ struct DefaultValueRegistryTest {
     @Test
     func registerValue() {
         let value = Marker(value: 10)
-        DefaultValueRegistry.register(value, for: Marker.self)
+        DefaultValueRegistry.register(value: value, forType: Marker.self)
         #expect(DefaultValueRegistry.defaultValue(for: Marker.self) == value)
     }
 
     @Test
     func registerSet() {
         let value: Set = [Marker(value: 1)]
-        DefaultValueRegistry.register(value, for: Set<Marker>.self)
+        DefaultValueRegistry.register(value: value, forType: Set<Marker>.self)
         #expect(DefaultValueRegistry.defaultValue(for: Set<Marker>.self) == value)
     }
 
     @Test
     func registerArray() {
         let value = [Marker(value: 1)]
-        DefaultValueRegistry.register(value, for: Array<Marker>.self)
+        DefaultValueRegistry.register(value: value, forType: Array<Marker>.self)
         #expect(DefaultValueRegistry.defaultValue(for: Array<Marker>.self) == value)
     }
 
     @Test
     func registerDictionary() {
         let value = ["A": Marker(value: 1)]
-        DefaultValueRegistry.register(value, for: Dictionary<String, Marker>.self)
+        DefaultValueRegistry.register(value: value, forType: Dictionary<String, Marker>.self)
         #expect(DefaultValueRegistry.defaultValue(for: Dictionary<String, Marker>.self) == value)
     }
 
     @Test
     func registerOptional() {
         let value = Marker(value: 1) as Marker?
-        DefaultValueRegistry.register(value, for: Optional<Marker>.self)
+        DefaultValueRegistry.register(value: value, forType: Optional<Marker>.self)
         #expect(DefaultValueRegistry.defaultValue(for: Optional<Marker>.self) == value)
     }
 
@@ -127,12 +127,12 @@ struct DefaultValueRegistryTest {
     @Test
     func registerTuples() {
         let pair = (Marker(value: 1), Marker(value: 2))
-        DefaultValueRegistry.register(pair, for: (Marker, Marker).self)
+        DefaultValueRegistry.register(value: pair, forType: (Marker, Marker).self)
         #expect(DefaultValueRegistry.defaultValue(for: (Marker, Marker).self) == pair)
 
         let six = (Marker(value: 1), Marker(value: 2), Marker(value: 3), Marker(value: 4), Marker(value: 5),
                    Marker(value: 6))
-        DefaultValueRegistry.register(six, for: (Marker, Marker, Marker, Marker, Marker, Marker).self)
+        DefaultValueRegistry.register(value: six, forType: (Marker, Marker, Marker, Marker, Marker, Marker).self)
         #expect(DefaultValueRegistry.defaultValue(for: (Marker, Marker, Marker, Marker, Marker, Marker).self) == six)
     }
 }

@@ -17,14 +17,18 @@ enum Cuckoofile {
     ///   - sourceModule: The Swift module the build plugin generates for, and its directory. A module that names
     ///     modules in `sources` keeps its own.
     ///   - pluginSources: The source files the build plugin passes with `--sources-list`, which modules without
-    ///     `sources` mock.
+    ///     `sources` mock. With `requestedModuleName`, a module takes all of them if none has its name; without, as
+    ///     for `CuckooPluginSingleFile`, which generates every module, only those of its name.
+    ///   - xcodeprojSources: The files of the Xcode targets that the modules' `xcodeproj` tables name, by module,
+    ///     which the build plugins pass in Xcode.
     static func modules(
         from contents: String,
         configurationPath: Path,
         overriddenOutput: String?,
         requestedModuleName: String?,
         sourceModule: Module.SourceModule? = nil,
-        pluginSources: [Module.PluginSource]? = nil
+        pluginSources: [Module.PluginSource]? = nil,
+        xcodeprojSources: [String: [Path]] = [:]
     ) throws -> [Module] {
         let file: File
         do {
@@ -44,6 +48,8 @@ enum Cuckoofile {
                     overriddenOutput: overriddenOutput,
                     sourceModule: sourceModule,
                     pluginSources: pluginSources,
+                    pluginSourcesWithoutOwnName: requestedModuleName != nil,
+                    xcodeprojSources: xcodeprojSources[moduleName],
                     configurationPath: configurationPath,
                     dto: dto
                 )
@@ -102,7 +108,9 @@ enum Cuckoofile {
     ]
     private static let optionKeys: Set<String> = [
         "keepDocumentation", "protocolsOnly", "mockPrefix", "mockSuffix",
-        "defaultIsolation",
+        "defaultIsolation", "glob", "omitHeaders",
+        // Cuckoo 2's option, which mocks no longer need: they always override inherited members.
+        "enableInheritance",
     ]
 
     private static func unknownKey(_ key: String, known: Set<String>) -> String {

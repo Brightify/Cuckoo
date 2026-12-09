@@ -36,6 +36,23 @@ struct GeneratorHelper {
     /// The module's default isolation, `defaultIsolation` in its Cuckoofile options, while its mocks are built.
     @TaskLocal static var defaultIsolation: Isolation?
 
+    /// Whether the mocks are for a compiler before Swift 6.2, which has neither `nonisolated(nonsending)` nor
+    /// `nonisolated` types and conformances. Its mocks leave them out: before 6.2 a nonisolated async member runs
+    /// on the generic executor anyway, every conformance is nonisolated, and nothing takes a default isolation.
+    @TaskLocal static var legacyConcurrency = false
+
+    /// `nonisolated ` on a type, a conformance or an extension, which Swift 6.2's mocks spell out so they don't take
+    /// on a module's default isolation; nothing before 6.2.
+    static var nonisolatedTypeModifier: String {
+        legacyConcurrency ? "" : "nonisolated "
+    }
+
+    /// `nonisolated(nonsending) `, which keeps a nonisolated async function on its caller's actor from Swift 6.2;
+    /// nothing before 6.2.
+    static var nonsendingModifier: String {
+        legacyConcurrency ? "" : "nonisolated(nonsending) "
+    }
+
     /// Lays `source` out with swift-syntax's formatter. Output that doesn't parse is a generator bug, which would
     /// format into something worse, so it fails generation with the line the parser stopped at.
     static func format(_ source: String) throws -> String {
@@ -163,7 +180,7 @@ struct GeneratorHelper {
 
     /// The protocol a proxy's matcher parameter conforms to.
     static func matcherProtocol(isOptional: Bool, sendable: Bool) -> String {
-        "_\(sendable ? "Sendable" : "")\(isOptional ? "OptionalMatchable" : "Matchable")"
+        "\(sendable ? "Sendable" : "")\(isOptional ? "OptionalMatchable" : "Matchable")"
     }
 
     /// The matcher type a proxy keeps.
@@ -175,9 +192,9 @@ struct GeneratorHelper {
     /// stubbing proxy, which a `@Sendable` closure can't be over a non-`Sendable` generic type, otherwise a closure.
     static func parameterMatcher(name: String, index: Int, count: Int, sendable: Bool) -> String {
         if sendable {
-            return "Cuckoo.__cuckooWrap(matchable: \(name), at: \\.\(count > 1 ? "\(index)" : "self"))"
+            return "Cuckoo.wrap(matchable: \(name), at: \\.\(count > 1 ? "\(index)" : "self"))"
         }
-        return "Cuckoo.__cuckooWrap(matchable: \(name)) { $0\(count > 1 ? ".\(index)" : "") }"
+        return "Cuckoo.wrap(matchable: \(name)) { $0\(count > 1 ? ".\(index)" : "") }"
     }
 
     static func parameterMatchers(for parameters: [MethodParameter], sendable: Bool = false) -> String {
@@ -279,7 +296,7 @@ struct GeneratorHelper {
             // nonisolated member's function is `nonisolated(nonsending)` explicitly, to run on the caller's actor
             // whatever the module's default; an isolated member's function keeps the member's isolation.
             let isolation = parent(of: method).stubIsolation(forMember: method.stubbedIsolation)
-            let execution = isolation.sharing != .isolated && isolation.isolatedParameter == nil ? "nonisolated(nonsending) " : ""
+            let execution = isolation.sharing != .isolated && isolation.isolatedParameter == nil ? GeneratorHelper.nonsendingModifier : ""
             let effects = ["async", method.signature.throwType.map { $0.isRethrowing ? "throws" : $0.description }]
                 .compactMap { $0 }
                 .joined(separator: " ")

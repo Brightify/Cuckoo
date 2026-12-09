@@ -45,13 +45,13 @@ public struct DefaultValues: Sendable {
     }
 
     /// Registers `value` as the default for `type` in this set.
-    public mutating func register<T: Sendable>(_ value: T, for type: T.Type = T.self) {
+    public mutating func register<T: Sendable>(value: T, forType type: T.Type = T.self) {
         values[ObjectIdentifier(type)] = DefaultValueFactory(value)
     }
 
     /// Registers `factory` to make the default for `type` in this set. Each unstubbed call gets a new value, so
     /// `type` needn't be `Sendable`: a class, or a tuple that holds one, such as `(Int, Canvas)`.
-    public mutating func register<T>(for type: T.Type = T.self, factory: @escaping @Sendable () -> T) {
+    public mutating func register<T>(forType type: T.Type = T.self, factory: @escaping @Sendable () -> T) {
         values[ObjectIdentifier(type)] = DefaultValueFactory(factory)
     }
 
@@ -118,6 +118,15 @@ func reportFailure(_ message: String, at sourceLocation: CuckooSourceLocation?, 
         handler(ReportedFailure(message: message, sourceLocation: sourceLocation, creatingTest: creatingTest))
         return
     }
+    if let override = failureOverride.withLock({ $0 }) {
+        override((message, sourceLocation ?? (#fileID, #filePath, #line, #column)))
+        return
+    }
+    reportToTestFramework(message, at: sourceLocation, creatingTest: creatingTest)
+}
+
+/// Reports a failure to the framework running the current test, ignoring ``MockManager/fail``.
+func reportToTestFramework(_ message: String, at sourceLocation: CuckooSourceLocation?, creatingTest: CreatingTest?) {
     #if canImport(Testing)
     if let location = swiftTestingIssueLocation(for: sourceLocation, creatingTest: creatingTest) {
         Issue.record(Comment(rawValue: message), sourceLocation: location)
@@ -154,3 +163,22 @@ private func testingSourceLocation(_ sourceLocation: CuckooSourceLocation) -> Te
     )
 }
 #endif
+
+/// A failure reporter that replaces the test frameworks, set through ``MockManager/fail``.
+let failureOverride = Locked<(@Sendable ((message: String, sourceLocation: CuckooSourceLocation)) -> Void)?>(nil)
+
+public extension MockManager {
+    /// Reports a failure with its location. By default it goes to the framework running the test, Swift Testing or
+    /// XCTest. Assign a closure to take every failure instead, for example to check that a call fails; a
+    /// `.cuckoo()` configuration's handler still takes precedence in its scope.
+    static var fail: @Sendable ((message: String, sourceLocation: CuckooSourceLocation)) -> Void {
+        get {
+            failureOverride.withLock { $0 } ?? { failure in
+                reportToTestFramework(failure.message, at: failure.sourceLocation, creatingTest: nil)
+            }
+        }
+        set {
+            failureOverride.withLock { $0 = newValue }
+        }
+    }
+}

@@ -4,7 +4,7 @@
 /// A `Sendable` mock can be called from any task, so its stubs only take `Sendable` matchers. Cuckoo's matcher
 /// functions return one whenever the values they keep are `Sendable`, so you rarely name this type. Write your
 /// own with a `@Sendable` closure: `SendableMatcher<Int> { $0.isMultiple(of: 2) }`.
-public struct SendableMatcher<T>: _SendableMatchable {
+public struct SendableMatcher<T>: SendableMatchable {
     private let matchesFunction: @Sendable (T) -> Bool
 
     /// Creates a matcher that accepts the arguments `matchesFunction` returns `true` for, every argument by default.
@@ -28,9 +28,9 @@ public struct SendableMatcher<T>: _SendableMatchable {
     }
 }
 
-extension SendableMatcher: _OptionalMatchable where T: CuckooOptionalType {}
+extension SendableMatcher: OptionalMatchable where T: CuckooOptionalType {}
 
-extension SendableMatcher: _SendableOptionalMatchable where T: CuckooOptionalType {
+extension SendableMatcher: SendableOptionalMatchable where T: CuckooOptionalType {
     /// A matcher of optionals matches optional arguments of the same type.
     public typealias OptionalMatchedType = T.Wrapped
 
@@ -47,28 +47,28 @@ extension SendableMatcher: _SendableOptionalMatchable where T: CuckooOptionalTyp
     }
 }
 
-/// A ``_Matchable`` value that's `Sendable`, so a `Sendable` mock's stubs can keep it.
+/// A ``Matchable`` value that's `Sendable`, so a `Sendable` mock's stubs can keep it.
 ///
 /// ``SendableMatcher`` and the standard types Cuckoo makes matchable conform.
-public protocol _SendableMatchable: _Matchable, Sendable {
+public protocol SendableMatchable: Matchable, Sendable {
     /// The matcher this value stands for, usually `equal(to:)` of the value itself.
     var sendableMatcher: SendableMatcher<MatchedType> { get }
 }
 
-public extension _SendableMatchable {
+public extension SendableMatchable {
     /// The matcher this value stands for.
     var matcher: ParameterMatcher<MatchedType> {
         sendableMatcher.matcher
     }
 }
 
-/// An ``_OptionalMatchable`` value that's `Sendable`, so a `Sendable` mock's stubs can keep it.
-public protocol _SendableOptionalMatchable: _OptionalMatchable, Sendable {
+/// An ``OptionalMatchable`` value that's `Sendable`, so a `Sendable` mock's stubs can keep it.
+public protocol SendableOptionalMatchable: OptionalMatchable, Sendable {
     /// The matcher for an optional argument: it matches when the argument holds an equal value.
     var sendableOptionalMatcher: SendableMatcher<OptionalMatchedType?> { get }
 }
 
-public extension _SendableOptionalMatchable {
+public extension SendableOptionalMatchable {
     /// The matcher for an optional argument.
     var optionalMatcher: ParameterMatcher<OptionalMatchedType?> {
         sendableOptionalMatcher.matcher

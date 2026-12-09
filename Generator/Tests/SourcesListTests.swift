@@ -47,8 +47,8 @@ struct SourcesListTests {
         #expect(output.contains("@testable import protocol App.Screen"))
     }
 
-    /// The runtime suite's single-file test plugin lists every dependency's files. A module named like one of them takes its files, and
-    /// knows their module without the plugin naming one.
+    /// The plugin's command for a test target's own entry, and `CuckooPluginSingleFile`, list every dependency's
+    /// files. A module named like one of them takes its files, and knows their module without the plugin naming one.
     @Test
     func moduleNamedLikeAListedModuleTakesItsFiles() async throws {
         let output = try await generate(
@@ -62,6 +62,7 @@ struct SourcesListTests {
         #expect(output.contains("@testable import protocol Core.Store"))
     }
 
+    /// In its own command only: `CuckooPluginSingleFile` runs every module at once, and each would take them all.
     @Test
     func moduleNamedLikeNoListedModuleTakesEveryFile() async throws {
         let output = try await generate(
@@ -126,7 +127,8 @@ struct SourcesListTests {
                     """,
                 configurationPath: Path(directory.appending(path: "Cuckoofile.toml").path(percentEncoded: false)),
                 overriddenOutput: nil,
-                requestedModuleName: nil,
+                // As `CuckooPlugin` runs it, one module per command.
+                requestedModuleName: moduleName,
                 sourceModule: sourceModule ? Module.SourceModule(name: "App", directory: Path(directory.appending(path: "App").path(percentEncoded: false))) : nil,
                 pluginSources: listing.map { $0.map { Module.PluginSource(path: Path(directory.appending(path: $1).path(percentEncoded: false)), swiftModule: $0) } }
             )
