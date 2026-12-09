@@ -1,21 +1,24 @@
-import XCTest
+import Foundation
+import Testing
 @testable import CuckooMocks
+@testable import CuckooTestSources
 
-// This test case is intentionally ran only without `OCMock` because it depends on creating some very particular classes.
-// Other test cases are included in the `OCMock` target because they test general Cuckoo functionality.
-final class ExcludedStubTest: XCTestCase {
-    func testClassAvailability() {
-        XCTAssertNotNil(ExcludedTestClass())
+// `Cuckoofile.toml` excludes `ExcludedTestClass`, so no mock is generated for it, while `IncludedTestClass` gets one.
+struct ExcludedStubTest {
+    @Test
+    func classAvailability() {
+        _ = ExcludedTestClass()
 
-        XCTAssertNotNil(NSClassFromString("CuckooMocks.ExcludedTestClass"))
-        XCTAssertNil(NSClassFromString("CuckooMocks.MockExcludedTestClass"))
-        XCTAssertNotNil(IncludedTestClass())
-        XCTAssertNotNil(MockIncludedTestClass())
+        #expect(NSClassFromString("CuckooTestSources.ExcludedTestClass") != nil)
+        #expect(NSClassFromString("CuckooMocks.MockExcludedTestClass") == nil)
+        _ = IncludedTestClass()
+        _ = MockIncludedTestClass()
     }
 
-    func testProtocolAvailability() {
-        XCTAssertNotNil(MockIncludedProtocol())
+    @Test
+    func protocolAvailability() {
+        _ = MockIncludedProtocol()
 
-        XCTAssertNil(NSClassFromString("CuckooMocks.MockExcludedProtocol"))
+        #expect(NSClassFromString("CuckooMocks.MockExcludedProtocol") == nil)
     }
 }

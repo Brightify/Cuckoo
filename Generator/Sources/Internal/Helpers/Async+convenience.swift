@@ -1,5 +1,3 @@
-import Foundation
-
 // Taken from https://www.swiftbysundell.com/articles/async-and-concurrent-forEach-and-map/
 
 extension Sequence {
@@ -47,20 +45,10 @@ extension Sequence where Element: Sendable {
         // A task group automatically waits for all of its
         // sub-tasks to complete, while also performing those
         // tasks in parallel:
-        if #available(macOS 14.0, iOS 17.0, *) {
-            await withDiscardingTaskGroup { group in
-                for element in self {
-                    group.addTask {
-                        await operation(element)
-                    }
-                }
-            }
-        } else {
-            await withTaskGroup(of: Void.self) { group in
-                for element in self {
-                    group.addTask {
-                        await operation(element)
-                    }
+        await withDiscardingTaskGroup { group in
+            for element in self {
+                group.addTask {
+                    await operation(element)
                 }
             }
         }

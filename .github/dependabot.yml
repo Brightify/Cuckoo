@@ -1,0 +1,24 @@
+# Weekly pull requests for new releases, each validated by CI.
+version: 2
+updates:
+  # Updates Package.resolved within Package.swift's requirements, the package's only lockfile.
+  - package-ecosystem: swift
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      swift-packages:
+        patterns: ["*"]
+    # A new swift-syntax major needs a CI leg pinning the previous one's first release (see test.yml), so its upper
+    # bound is raised by hand, never by Dependabot.
+    ignore:
+      - dependency-name: swift-syntax
+        update-types: ["version-update:semver-major"]
+  # The workflows pin each action by commit, with its version in a comment, which Dependabot updates together.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns: ["*"]

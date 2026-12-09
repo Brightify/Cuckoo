@@ -1,26 +1,27 @@
 import SwiftSyntax
 import SwiftParser
 
-enum ComplexType {
+enum ComplexType: Sendable {
     indirect case attributed(attributes: [String], baseType: ComplexType)
     indirect case optional(wrappedType: ComplexType, isImplicit: Bool)
-    indirect case array(elementType: ComplexType)
-    indirect case dictionary(keyType: ComplexType, valueType: ComplexType)
     case closure(Closure)
     case type(String)
 
-    init(syntax: TypeSyntax) {
+    /// - Parameter unwrapsParentheses: Whether `(T)` reads as `T`. An optional's wrapped type keeps its parentheses:
+    ///   `((Int) -> Void)?` is an escaping optional closure, which the generator records as a value.
+    init(syntax: TypeSyntax, unwrapsParentheses: Bool = true) {
         let normalizedSyntax = syntax.recursivelyNormalizingTrivia()
 
         if let implicitOptionalType = normalizedSyntax.as(ImplicitlyUnwrappedOptionalTypeSyntax.self) {
-            self = .optional(wrappedType: ComplexType(syntax: implicitOptionalType.wrappedType), isImplicit: true)
+            self = .optional(wrappedType: ComplexType(syntax: implicitOptionalType.wrappedType, unwrapsParentheses: false), isImplicit: true)
         } else if let optionalType = normalizedSyntax.as(OptionalTypeSyntax.self) {
-            self = .optional(wrappedType: ComplexType(syntax: optionalType.wrappedType), isImplicit: false)
+            self = .optional(wrappedType: ComplexType(syntax: optionalType.wrappedType, unwrapsParentheses: false), isImplicit: false)
         } else if let attributedType = normalizedSyntax.as(AttributedTypeSyntax.self) {
+            // Swift requires specifiers such as `sending` or `inout` before attributes such as `@escaping`.
             self = .attributed(
                 attributes: [
-                    attributedType.attributes.map { $0.trimmedDescription },
                     attributedType.specifiers.map { $0.trimmedDescription },
+                    attributedType.attributes.map { $0.trimmedDescription },
                 ].flatMap { $0 },
                 baseType: ComplexType(syntax: attributedType.baseType)
             )
@@ -30,69 +31,30 @@ enum ComplexType {
                     parameters: functionType.parameters.map {
                         Closure.Parameter(
                             label: $0.secondName?.trimmedDescription,
-                            type: ComplexType(syntax: $0.type)
+                            // A variadic parameter keeps its `...`, which isn't part of its type's syntax.
+                            type: $0.ellipsis == nil ? ComplexType(syntax: $0.type) : .type("\($0.type.trimmedDescription)...")
                         )
                     },
                     effects: Closure.Effects(effectSpecifiers: functionType.effectSpecifiers),
                     returnType: ComplexType(syntax: functionType.returnClause.type)
                 )
             )
-        } else if let identifierType = normalizedSyntax.as(IdentifierTypeSyntax.self) {
-            switch identifierType.trimmedDescription {
-            case "Dictionary":
-                let arguments = identifierType.genericArgumentClause?.arguments
-                #if canImport(SwiftSyntax601)
-                guard let keyArgument = arguments?.first?.argument, let valueArgument = arguments?.last?.argument else {
-                    fatalError("Cuckoo error: Failed to get Dictionary type, please open an issue.")
-                }
-                switch (keyArgument, valueArgument) {
-                case (.type(let keyType), .type(let valueType)):
-                    self = .dictionary(
-                        keyType: ComplexType(syntax: keyType),
-                        valueType: ComplexType(syntax: valueType)
-                    )
-                default:
-                    // the other enum value `.expr` requires an @spi(ExperimentalLanguageFeatures) import of SwiftSyntax
-                    fatalError("Cuckoo error: Failed to get Dictionary type, please open an issue.")
-                }
-                #else
-                guard let keyType = arguments?.first?.argument, let valueType = arguments?.last?.argument else {
-                    fatalError("Cuckoo error: Failed to get Dictionary type, please open an issue.")
-                }
-                self = .dictionary(
-                    keyType: ComplexType(syntax: keyType),
-                    valueType: ComplexType(syntax: valueType)
-                )
-                #endif
-            case "Array":
-                let arguments = identifierType.genericArgumentClause?.arguments
-                #if canImport(SwiftSyntax601)
-                guard let elementArgument = arguments?.first?.argument else {
-                    fatalError("Cuckoo error: Failed to get Array type, please open an issue.")
-                }
-                switch elementArgument {
-                case .type(let elementType):
-                    self = .array(elementType: ComplexType(syntax: elementType))
-                default:
-                    // the other enum value `.expr` requires an @spi(ExperimentalLanguageFeatures) import of SwiftSyntax
-                    fatalError("Cuckoo error: Failed to get Array type, please open an issue.")
-                }
-                #else
-                guard let elementType = arguments?.first?.argument else {
-                    fatalError("Cuckoo error: Failed to get Array type, please open an issue.")
-                }
-                self = .array(elementType: ComplexType(syntax: elementType))
-                #endif
-            default:
-                self = .type(normalizedSyntax.description)
-            }
+        } else if let tupleType = normalizedSyntax.as(TupleTypeSyntax.self), tupleType.elements.isEmpty {
+            // `()` is `Void`, which the generator recognises by that name, as in `-> ()`.
+            self = .type("Void")
+        } else if unwrapsParentheses, let tupleType = normalizedSyntax.as(TupleTypeSyntax.self), tupleType.elements.count == 1,
+                  let element = tupleType.elements.first, element.firstName == nil, element.ellipsis == nil,
+                  !element.type.is(PackExpansionTypeSyntax.self) {
+            // `(T)` is `T`, so a parenthesized closure, `((Int) -> String)`, is a closure parameter like one written
+            // without the parentheses.
+            self = ComplexType(syntax: element.type)
         } else {
             self = .type(normalizedSyntax.description)
         }
     }
 
     // Can't use value type here.
-    final class Closure {
+    final class Closure: Sendable {
         let parameters: [Parameter]
         let effects: Effects
         let returnType: ComplexType
@@ -123,26 +85,22 @@ enum ComplexType {
             self.returnType = returnType
         }
 
-        struct Parameter: Equatable {
+        struct Parameter: Equatable, Sendable {
             let label: String?
             let type: ComplexType
         }
 
-        struct Effects: OptionSet, Equatable {
-            let rawValue: Int
+        struct Effects: Equatable, Sendable {
+            var isAsync = false
+            /// The throws clause as written, such as `throws` or `throws(ParseError)`, or nil.
+            var throwsClause: String?
 
-            static let `async` = Effects(rawValue: 1 << 0)
-            static let `throws` = Effects(rawValue: 1 << 1)
-
-            static let none: Effects = []
+            static let none = Effects()
 
             var description: String {
-                [
-                    contains(.async) ? "async" : nil,
-                    contains(.throws) ? "throws" : nil,
-                ]
-                .compactMap { $0 }
-                .joined(separator: " ")
+                [isAsync ? "async" : nil, throwsClause]
+                    .compactMap { $0 }
+                    .joined(separator: " ")
             }
         }
     }
@@ -159,10 +117,6 @@ extension ComplexType: Equatable {
             lhsAttributes == rhsAttributes && lhsBaseType == rhsBaseType
         case (.optional(let lhsWrappedType, _), .optional(let rhsWrappedType, _)):
             lhsWrappedType == rhsWrappedType
-        case (.array(let lhsElementType), .array(let rhsElementType)):
-            lhsElementType == rhsElementType
-        case (.dictionary(let lhsKeyType, let lhsValueType), .dictionary(let rhsKeyType, let rhsValueType)):
-            lhsKeyType == rhsKeyType && lhsValueType == rhsValueType
         case (.closure(let lhsClosure), .closure(let rhsClosure)):
             lhsClosure == rhsClosure
         case (.type(let lhsIdentifier), .type(let rhsIdentifier)):
@@ -196,7 +150,7 @@ extension ComplexType {
             true
         case .attributed(_, let baseType):
             baseType.isOptional
-        case .array, .dictionary, .closure, .type:
+        case .closure, .type:
             false
         }
     }
@@ -206,17 +160,67 @@ extension ComplexType {
     }
 
     var unoptionaled: ComplexType {
-        if case .optional(let wrappedType, _) = self {
+        switch self {
+        case .optional(let wrappedType, _):
             wrappedType
-        } else {
+        // A parameter's specifiers, as in `isolated (any Actor)?` or `sending Ticket?`, sit on the optional: what's left
+        // of them (none, once a matcher's type drops them) stays on the wrapped type, as `isOptional` sees through them.
+        case .attributed(let attributes, let baseType) where baseType.isOptional:
+            attributes.isEmpty ? baseType.unoptionaled : .attributed(attributes: attributes, baseType: baseType.unoptionaled)
+        default:
             self
         }
     }
 
+    /// Attributes that are part of a function type's identity, so they stay wherever the type is spelled: converting
+    /// an `@isolated(any)` function to a plain one warns, and becomes an error in a future language mode.
+    static let typeIdentityAttributes: Set<String> = ["@isolated(any)"]
+
     func withoutAttributes(except whitelist: [String] = []) -> ComplexType {
         if case .attributed(let attributes, let baseType) = self {
-            return .attributed(attributes: attributes.filter { whitelist.contains($0) }, baseType: baseType)
+            return .attributed(
+                attributes: attributes.filter { whitelist.contains($0) || Self.typeIdentityAttributes.contains($0) },
+                baseType: baseType
+            )
         } else {
+            return self
+        }
+    }
+
+    /// The type without parameter-only specifiers such as `sending`, for a closure parameter that the mock rebinds
+    /// as `@escaping`: an attribute can't come before a specifier.
+    var withoutParameterSpecifiers: ComplexType {
+        guard case .attributed(let attributes, let baseType) = self else { return self }
+        let remaining = attributes.filter { !Self.parameterOnlySpecifiers.contains($0) }
+        return remaining.isEmpty ? baseType : .attributed(attributes: remaining, baseType: baseType)
+    }
+
+    /// Specifiers that are only valid directly on a parameter or result type,
+    /// never inside a generic argument, tuple or metatype expression.
+    static let parameterOnlySpecifiers: Set<String> = ["sending", "borrowing", "consuming", "inout", "isolated", "__owned", "__shared"]
+
+    /// The type as it can appear in a generic argument, tuple or `.self` expression.
+    /// Parameter-only specifiers such as `sending` are dropped, opaque `some P` becomes `any P`, and a parameter
+    /// pack's `repeat each T` becomes `Cuckoo.ParameterPack`, the one value the pack is recorded as.
+    var genericArgumentSafe: ComplexType {
+        switch self {
+        case .attributed(let attributes, let baseType):
+            return .attributed(
+                attributes: attributes.filter { !Self.parameterOnlySpecifiers.contains($0) },
+                baseType: baseType.genericArgumentSafe
+            )
+        case .optional(let wrappedType, let isImplicit):
+            return .optional(wrappedType: wrappedType.genericArgumentSafe, isImplicit: isImplicit)
+        case .closure:
+            return self
+        case .type(let name):
+            // Anywhere in the type, as in `[some P]` or `(some P)?`, which a generic argument doesn't allow either.
+            if name.contains("some ") {
+                return .type(OpaqueTypeRewriter.existential(of: name))
+            }
+            if name.hasPrefix("repeat ") {
+                return .type("Cuckoo.ParameterPack")
+            }
             return self
         }
     }
@@ -237,7 +241,7 @@ extension ComplexType {
             wrappedType.findClosure()
         case .closure(let closure):
             closure
-        case .type, .array, .dictionary:
+        case .type:
             nil
         }
     }
@@ -250,17 +254,6 @@ extension ComplexType {
         case .optional(let wrappedType, let isImplicit):
             return wrappedType.replaceType(named: typeName, with: replacement)
                 .map { ComplexType.optional(wrappedType: $0, isImplicit: isImplicit) }
-        case .array(let elementType):
-            return elementType.replaceType(named: typeName, with: replacement)
-                .map { ComplexType.array(elementType: $0) }
-        case .dictionary(let keyType, let valueType):
-            let newKey = keyType.replaceType(named: typeName, with: replacement)
-            let newValue = valueType.replaceType(named: typeName, with: replacement)
-            if newKey == nil && newValue == nil { return nil }
-            return .dictionary(
-                keyType: newKey ?? keyType,
-                valueType: newValue ?? valueType
-            )
         case .closure(let closure):
             var changed = false
             let newParams: [ComplexType.Closure.Parameter] = closure.parameters.map { param in
@@ -275,7 +268,7 @@ extension ComplexType {
             if !changed && newReturn == nil { return nil }
             return .closure(.init(parameters: newParams, effects: closure.effects, returnType: newReturn ?? closure.returnType))
         case .type(let name):
-            return name == typeName ? ComplexType.type(replacement) : nil
+            return TypeReferenceRewriter.replacing(typeName, with: replacement, in: name).map(ComplexType.type)
         }
     }
     
@@ -298,19 +291,86 @@ extension ComplexType {
             baseType.containsType(named: typeName)
         case .optional(let wrappedType, _):
             wrappedType.containsType(named: typeName)
-        case .array(let elementType):
-            elementType.containsType(named: typeName)
-        case .dictionary(let keyType, let valueType):
-            keyType.containsType(named: typeName) || valueType.containsType(named: typeName)
         case .closure(let closure):
             (closure.parameters.map(\.type) + [closure.returnType]).contains(where: { $0.containsType(named: typeName)})
         case .type(let name):
-            name == typeName
+            TypeReferenceRewriter.replacing(typeName, with: typeName, in: name) != nil
         }
     }
     
     func containsTypes(named typeNames: [String]) -> Bool {
         typeNames.contains(where: { containsType(named: $0) })
+    }
+}
+
+/// `type` with each of `replacements`' names, where it's used as a type, replaced by its type: `Collection<Key>`
+/// with `Key` fixed as `Int` is `Collection<Int>`.
+func replacingTypeReferences(_ replacements: [(name: String, type: String)], in type: String) -> String {
+    replacements.reduce(type) { type, replacement in
+        TypeReferenceRewriter.replacing(replacement.name, with: replacement.type, in: type)?.trimmedSpaces ?? type
+    }
+}
+
+/// Finds a type by name where it's used as a type anywhere inside another, such as `[Output]`, `(Output, T)`,
+/// `Result<Output, Error>` or `Self.Output`, but not a nested type of another type, such as `Wrapper.Output`.
+private final class TypeReferenceRewriter: SyntaxRewriter {
+    private let typeName: String
+    private let replacement: String
+    private var found = false
+
+    private init(typeName: String, replacement: String) {
+        self.typeName = typeName
+        self.replacement = replacement
+        super.init()
+    }
+
+    /// The type with every use of `typeName` replaced, or nil if it uses none.
+    static func replacing(_ typeName: String, with replacement: String, in type: String) -> String? {
+        if type == typeName { return replacement }
+        var parser = Parser(type)
+        let rewriter = TypeReferenceRewriter(typeName: typeName, replacement: replacement)
+        let rewritten = rewriter.rewrite(TypeSyntax.parse(from: &parser))
+        return rewriter.found ? rewritten.description : nil
+    }
+
+    override func visit(_ node: IdentifierTypeSyntax) -> TypeSyntax {
+        guard node.name.text == typeName else { return super.visit(node) }
+        return replaced(node)
+    }
+
+    override func visit(_ node: MemberTypeSyntax) -> TypeSyntax {
+        guard node.name.text == typeName, node.baseType.as(IdentifierTypeSyntax.self)?.name.text == "Self" else {
+            return super.visit(node)
+        }
+        return replaced(node)
+    }
+
+    private func replaced(_ node: some TypeSyntaxProtocol) -> TypeSyntax {
+        found = true
+        return TypeSyntax(
+            IdentifierTypeSyntax(
+                leadingTrivia: node.leadingTrivia,
+                name: .identifier(replacement),
+                trailingTrivia: node.trailingTrivia
+            )
+        )
+    }
+}
+
+/// Rewrites every opaque `some P` in a type to the existential `any P`.
+private final class OpaqueTypeRewriter: SyntaxRewriter {
+    static func existential(of type: String) -> String {
+        var parser = Parser(type)
+        return OpaqueTypeRewriter(viewMode: .sourceAccurate).rewrite(TypeSyntax.parse(from: &parser)).description
+    }
+
+    override func visit(_ node: SomeOrAnyTypeSyntax) -> TypeSyntax {
+        let visited = super.visit(node)
+        guard var someOrAny = visited.as(SomeOrAnyTypeSyntax.self), someOrAny.someOrAnySpecifier.tokenKind == .keyword(.some) else {
+            return visited
+        }
+        someOrAny.someOrAnySpecifier = .keyword(.any, leadingTrivia: someOrAny.someOrAnySpecifier.leadingTrivia, trailingTrivia: someOrAny.someOrAnySpecifier.trailingTrivia)
+        return TypeSyntax(someOrAny)
     }
 }
 
@@ -322,18 +382,10 @@ extension String {
 
 extension ComplexType.Closure.Effects {
     init(effectSpecifiers: TypeEffectSpecifiersSyntax?) {
-        guard let effectSpecifiers else {
-            self = .none
-            return
-        }
-        var effects: Self = []
-        if effectSpecifiers.asyncSpecifier?.isPresent == true {
-            effects.insert(.async)
-        }
-        if effectSpecifiers.throwsClause != nil {
-            effects.insert(.throws)
-        }
-        self = effects
+        self.init(
+            isAsync: effectSpecifiers?.asyncSpecifier?.isPresent == true,
+            throwsClause: effectSpecifiers?.throwsClause?.trimmedDescription
+        )
     }
 }
 
@@ -341,7 +393,7 @@ extension ComplexType: CustomStringConvertible {
     var description: String {
         switch self {
         case .attributed(let attributes, let baseType):
-            return "\(attributes.joined(separator: " ")) \(baseType.description)"
+            return (attributes + [baseType.description]).joined(separator: " ")
         case .optional(let wrappedType, let isImplicit):
             let suffix = isImplicit ? "!" : "?"
             if wrappedType.isClosure {
@@ -349,10 +401,6 @@ extension ComplexType: CustomStringConvertible {
             } else {
                 return "\(wrappedType.description)\(suffix)"
             }
-        case .array(let elementType):
-            return "[\(elementType)]"
-        case .dictionary(let keyType, let valueType):
-            return "[\(keyType): \(valueType)]"
         case .closure(let closure):
             return closure.description
         case .type(let type):
@@ -368,14 +416,17 @@ extension ComplexType: CustomDebugStringConvertible {
             ".attributed(\(attributes.map(\.quoted)) \(baseType.debugDescription)"
         case .optional(let wrappedType, let isImplicit):
             ".optional(\(wrappedType.debugDescription), isImplicit: \(isImplicit)"
-        case .array(let elementType):
-            ".array(\(elementType.debugDescription))"
-        case .dictionary(let keyType, let valueType):
-            ".dictionary(\(keyType.debugDescription), \(valueType.debugDescription))"
         case .closure(let closure):
             ".closure(\(closure.description.quoted))"
         case .type(let type):
             type.quoted
         }
+    }
+}
+
+private extension String {
+    /// The string in double quotes, for debug output.
+    var quoted: String {
+        "\"\(self)\""
     }
 }

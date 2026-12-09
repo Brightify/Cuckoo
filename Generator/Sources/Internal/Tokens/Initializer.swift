@@ -1,5 +1,5 @@
 struct Initializer: Token, HasAttributes, HasAccessibility {
-    var parent: Reference<Token>?
+    var parent: Reference<any Token>?
 
     var documentation: [String]
     var attributes: [Attribute]
@@ -7,28 +7,17 @@ struct Initializer: Token, HasAttributes, HasAccessibility {
     var signature: Method.Signature
     var isRequired: Bool
     var isOptional: Bool
+    /// The `#if` conditions the declaration is nested in.
+    var compilationConditions: [String] = []
+    /// A class's `nonisolated init`, which a subclass under a default isolation has to override as nonisolated.
+    var isNonisolated = false
+    /// A `convenience init`, which a subclass doesn't override.
+    var isConvenience = false
 }
 
 extension Initializer: Inheritable {
-    func isEqual(to other: Inheritable) -> Bool {
+    func isEqual(to other: any Inheritable) -> Bool {
         guard let other = other as? Initializer else { return false }
         return signature.isApiEqual(to: other.signature)
-    }
-}
-
-extension Initializer: Serializable {
-    func serialize() -> GeneratorContext {
-        let accessibility: Accessibility
-        if let parentProtocol = parent?.asProtocol {
-            accessibility = parentProtocol.accessibility
-        } else {
-            accessibility = self.accessibility
-        }
-        return [
-            "documentation": documentation,
-            "accessibility": accessibility.sourceName,
-            "attributes": attributes,
-            "signature": signature.description,
-        ]
     }
 }

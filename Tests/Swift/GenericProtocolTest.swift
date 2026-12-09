@@ -1,6 +1,7 @@
-import XCTest
+import Testing
 import Cuckoo
 @testable import CuckooMocks
+@testable import CuckooTestSources
 
 private class GenericProtocolConformerClass<C: AnyObject, V>: GenericProtocol {
     let readOnlyPropertyC: C
@@ -119,7 +120,7 @@ private final class MixedPrimaryAssociatedTypeProtocolConformerClass<Input: Equa
     func convertToOutput<T>(
         value: sending T,
         input: sending Input,
-        convert: @escaping @MainActor @Sendable (T, Input) async throws -> Output?
+        convert: @escaping @MainActor @Sendable (T, Input) async throws -> sending Output?
     ) async rethrows -> Output {
         if let result = try await convert(value, input) {
             return result
@@ -132,9 +133,9 @@ private struct MixedPrimaryAssociatedTypeProtocolConformerStruct<Input: Equatabl
     var defaultOutput: Output
 
     func convertToOutput<T>(
-        value: T,
-        input: Input,
-        convert: @escaping @MainActor @Sendable (T, Input) async throws -> Output?
+        value: sending T,
+        input: sending Input,
+        convert: @escaping @MainActor @Sendable (T, Input) async throws -> sending Output?
     ) async rethrows -> Output {
         if let result = try await convert(value, input) {
             return result
@@ -143,13 +144,13 @@ private struct MixedPrimaryAssociatedTypeProtocolConformerStruct<Input: Equatabl
     }
 }
 
-@available(iOS 16.0.0, macOS 13.0.0, watchOS 9.0, tvOS 16, *)
-final class GenericProtocolTest: XCTestCase {
+struct GenericProtocolTest {
     private func createMock<V>(value: V, classy: MockTestedClass = MockTestedClass()) -> MockGenericProtocol<MockTestedClass, V> {
         return MockGenericProtocol(theC: classy, theV: value)
     }
 
-    func testReadOnlyProperty() {
+    @Test
+    func readOnlyProperty() {
         let mock = createMock(value: 10)
         stub(mock) { mock in
             when(mock.readOnlyPropertyC.get).thenReturn(MockTestedClass())
@@ -160,20 +161,22 @@ final class GenericProtocolTest: XCTestCase {
         verify(mock).readOnlyPropertyC.get()
     }
 
-    func testReadWriteProperty() {
+    @Test
+    func readWriteProperty() {
         let mock = createMock(value: 10)
         stub(mock) { mock in
             when(mock.readWritePropertyV.get).then { 11 }
-            when(mock.readWritePropertyV.set(anyInt())).thenDoNothing()
+            when(mock.readWritePropertyV.set(any())).thenDoNothing()
         }
 
         mock.readWritePropertyV = 42
-        XCTAssertEqual(mock.readWritePropertyV, 11)
+        #expect(mock.readWritePropertyV == 11)
         verify(mock).readWritePropertyV.get()
         verify(mock).readWritePropertyV.set(42)
     }
 
-    func testOptionalProperty() {
+    @Test
+    func optionalProperty() {
         let mock = createMock(value: false)
         var called = false
         stub(mock) { mock in
@@ -185,29 +188,31 @@ final class GenericProtocolTest: XCTestCase {
         mock.optionalProperty = nil
         mock.optionalProperty = false
 
-        XCTAssertTrue(mock.optionalProperty == true)
-        XCTAssertTrue(called)
+        #expect(mock.optionalProperty == true)
+        #expect(called)
         verify(mock).optionalProperty.get()
         verify(mock).optionalProperty.set(equal(to: false))
         verify(mock, times(2)).optionalProperty.set(any())
         verify(mock).optionalProperty.set(isNil())
     }
 
-    func testCallSomeC() {
+    @Test
+    func callSomeC() {
         let mock = createMock(value: 1337)
         let classy = MockTestedClass()
         let expected = 42
         stub(mock) { mock in
-            when(mock.callSomeC(theC: classy)).thenReturn(expected)
+            when(mock.callSomeC(theC: sameInstance(as: classy))).thenReturn(expected)
         }
 
         let actual = mock.callSomeC(theC: classy)
 
-        XCTAssertEqual(actual, expected)
-        verify(mock).callSomeC(theC: classy)
+        #expect(actual == expected)
+        verify(mock).callSomeC(theC: sameInstance(as: classy))
     }
 
-    func testCallSomeV() {
+    @Test
+    func callSomeV() {
         let mock = createMock(value: 1)
         let expected = 99
         stub(mock) { mock in
@@ -216,25 +221,27 @@ final class GenericProtocolTest: XCTestCase {
 
         let actual = mock.callSomeV(theV: 1)
 
-        XCTAssertEqual(actual, expected)
+        #expect(actual == expected)
         verify(mock).callSomeV(theV: equal(to: 1))
     }
 
-    func testCompute() {
+    @Test
+    func compute() {
         let mock = createMock(value: 5)
         let classy = MockTestedClass()
         let expected = MockTestedClass()
         stub(mock) { mock in
-            when(mock.compute(classy: classy, value: equal(to: 5))).thenReturn(expected)
+            when(mock.compute(classy: sameInstance(as: classy), value: equal(to: 5))).thenReturn(expected)
         }
 
         let actual = mock.compute(classy: classy, value: 5)
 
-        XCTAssertTrue(actual === expected)
-        verify(mock).compute(classy: classy, value: equal(to: 5))
+        #expect(actual === expected)
+        verify(mock).compute(classy: sameInstance(as: classy), value: equal(to: 5))
     }
 
-    func testClosureParameter() {
+    @Test
+    func closureParameter() {
         let mock = createMock(value: 10)
         var closureInvoked = false
         stub(mock) { mock in
@@ -247,11 +254,12 @@ final class GenericProtocolTest: XCTestCase {
             closureInvoked = true
         }
 
-        XCTAssertTrue(closureInvoked)
+        #expect(closureInvoked)
         verify(mock).closureParameter(closure: any())
     }
 
-    func testGenericParameter() {
+    @Test
+    func genericParameter() {
         let mock = createMock(value: 10)
         var captured: Any?
         let expected = "wow"
@@ -263,27 +271,44 @@ final class GenericProtocolTest: XCTestCase {
 
         mock.genericParameter(value: expected)
 
-        XCTAssertEqual(captured as? String, expected)
+        #expect((captured as? String) == expected)
         verify(mock).genericParameter(value: equal(to: expected))
     }
 
-    func testGenericAndAssociatedTypeParameters() {
+    /// A `verify` of a generic member with other argument types than its calls had says so.
+    @Test
+    func verifyOfOtherArgumentTypesNamesTheCallsTypes() {
+        let mock = createMock(value: 10)
+        stub(mock) { mock in
+            when(mock.genericParameter(value: any(String.self))).thenDoNothing()
+        }
+        mock.genericParameter(value: "wow")
+
+        let message = TestUtils.catchCuckooFail {
+            verify(mock).genericParameter(value: equal(to: 1))
+        }
+        #expect(message?.contains("genericParameter(value:) was called only with other types, which this `verify` doesn't count:\n  1. (String) -> ()") == true, "\(message ?? "no failure")")
+    }
+
+    @Test
+    func genericAndAssociatedTypeParameters() {
         let expected = 2112
         let mock = createMock(value: expected)
         let classy = MockTestedClass()
         stub(mock) { mock in
-            when(mock.genericAndAassociatedTypeParameters(value: equal(to: "value"), theC: classy, theV: equal(to: expected))).then { (_: String, _: MockTestedClass, theV: Int) -> (MockTestedClass?) -> Int in
+            when(mock.genericAndAassociatedTypeParameters(value: equal(to: "value"), theC: sameInstance(as: classy), theV: equal(to: expected))).then { (_: String, _: MockTestedClass, theV: Int) -> (MockTestedClass?) -> Int in
                 { _ in theV }
             }
         }
 
         let closure = mock.genericAndAassociatedTypeParameters(value: "value", theC: classy, theV: expected)
 
-        XCTAssertEqual(closure(classy), expected)
-        verify(mock).genericAndAassociatedTypeParameters(value: equal(to: "value"), theC: classy, theV: equal(to: expected))
+        #expect(closure(classy) == expected)
+        verify(mock).genericAndAassociatedTypeParameters(value: equal(to: "value"), theC: sameInstance(as: classy), theV: equal(to: expected))
     }
 
-    func testNoReturn() {
+    @Test
+    func noReturn() {
         let mock = createMock(value: "Hello. Sniffing through tests? If you're having trouble with Cuckoo, shoot us a message!")
         var called = false
         stub(mock) { mock in
@@ -292,65 +317,65 @@ final class GenericProtocolTest: XCTestCase {
 
         mock.noReturn()
 
-        XCTAssertTrue(called)
+        #expect(called)
         verify(mock).noReturn()
     }
 
-    func testModification() {
+    @Test
+    func modification() {
         let mock = createMock(value: ["EXTERMINATE!": "EXTERMINATE!!", "EXTERMINATE!!!": "EXTERMINATE!!!!"])
         let original = GenericProtocolConformerClass(theC: MockTestedClass(), theV: ["Sir, may I help you?": "Nope, just lookin' 👀"])
         mock.enableDefaultImplementation(original)
         
         original.readWritePropertyV["Are you sure?"] = "Yeah, I'm just waiting for my wife."
-        XCTAssertEqual(mock.readWritePropertyV, ["Sir, may I help you?": "Nope, just lookin' 👀", "Are you sure?": "Yeah, I'm just waiting for my wife."])
+        #expect(mock.readWritePropertyV == ["Sir, may I help you?": "Nope, just lookin' 👀", "Are you sure?": "Yeah, I'm just waiting for my wife."])
 
         original.readWritePropertyV["Alright, have a nice weekend!"] = "Thanks, you too."
-        XCTAssertEqual(mock.readWritePropertyV, ["Sir, may I help you?": "Nope, just lookin' 👀",
+        #expect(mock.readWritePropertyV == ["Sir, may I help you?": "Nope, just lookin' 👀",
                                                  "Are you sure?": "Yeah, I'm just waiting for my wife.",
                                                  "Alright, have a nice weekend!": "Thanks, you too."])
 
         verify(mock, times(2)).readWritePropertyV.get()
     }
 
-    // the next two test cases show using a struct as the default implementation and changing its state:
-    // - NOTE: This only applies for `struct`s, not `class`es.
-    // using: `enableDefaultImplementation(mutating:)` reflects the original's state at all times
-    func testStructModification() {
+    // A struct default implementation is copied when it's enabled: later changes to the original don't reach the
+    // mock, but changes made through the mock stay in its copy. To share state with the test, pass a class.
+    @Test
+    func structKeepsChangesMadeThroughTheMock() {
         let mock = createMock(value: ["EXTERMINATE!": "EXTERMINATE!!", "EXTERMINATE!!!": "EXTERMINATE!!!!"])
-        var original = GenericProtocolConformerStruct(theC: MockTestedClass(), theV: ["Sir, may I help you?": "Nope, just lookin' 👀"])
-        mock.enableDefaultImplementation(mutating: &original)
+        let original = GenericProtocolConformerStruct(theC: MockTestedClass(), theV: ["Sir, may I help you?": "Nope, just lookin' 👀"])
+        mock.enableDefaultImplementation(original)
 
-        original.readWritePropertyV["Are you sure?"] = "Yeah, I'm just waiting for my wife."
-        XCTAssertEqual(mock.readWritePropertyV, ["Sir, may I help you?": "Nope, just lookin' 👀", "Are you sure?": "Yeah, I'm just waiting for my wife."])
-
-        original.readWritePropertyV["Alright, have a nice weekend!"] = "Thanks, you too."
-        XCTAssertEqual(mock.readWritePropertyV, ["Sir, may I help you?": "Nope, just lookin' 👀",
-                                                 "Are you sure?": "Yeah, I'm just waiting for my wife.",
-                                                 "Alright, have a nice weekend!": "Thanks, you too."])
+        mock.readWritePropertyV["Are you sure?"] = "Yeah, I'm just waiting for my wife."
+        #expect(mock.readWritePropertyV == ["Sir, may I help you?": "Nope, just lookin' 👀", "Are you sure?": "Yeah, I'm just waiting for my wife."])
+        #expect(original.readWritePropertyV == ["Sir, may I help you?": "Nope, just lookin' 👀"])
 
         verify(mock, times(2)).readWritePropertyV.get()
+        verify(mock).readWritePropertyV.set(any())
     }
 
     // using: `enableDefaultImplementation(_:)` reflects the original's state at the time of enabling default implementation with the struct
-    func testStructNonModification() {
+    @Test
+    func structNonModification() {
         let mock = createMock(value: ["EXTERMINATE!": "EXTERMINATE!!", "EXTERMINATE!!!": "EXTERMINATE!!!!"])
         var original = GenericProtocolConformerStruct(theC: MockTestedClass(), theV: ["Sir, may I help you?": "Nope, just lookin' 👀"])
         mock.enableDefaultImplementation(original)
 
         original.readWritePropertyV["Are you sure?"] = "Yeah, I'm just waiting for my wife."
-        XCTAssertEqual(mock.readWritePropertyV, ["Sir, may I help you?": "Nope, just lookin' 👀"])
-        XCTAssertEqual(original.readWritePropertyV, ["Sir, may I help you?": "Nope, just lookin' 👀", "Are you sure?": "Yeah, I'm just waiting for my wife."])
+        #expect(mock.readWritePropertyV == ["Sir, may I help you?": "Nope, just lookin' 👀"])
+        #expect(original.readWritePropertyV == ["Sir, may I help you?": "Nope, just lookin' 👀", "Are you sure?": "Yeah, I'm just waiting for my wife."])
 
         original.readWritePropertyV["Alright, have a nice weekend!"] = "Thanks, you too."
-        XCTAssertEqual(mock.readWritePropertyV, ["Sir, may I help you?": "Nope, just lookin' 👀"])
-        XCTAssertEqual(original.readWritePropertyV, ["Sir, may I help you?": "Nope, just lookin' 👀",
+        #expect(mock.readWritePropertyV == ["Sir, may I help you?": "Nope, just lookin' 👀"])
+        #expect(original.readWritePropertyV == ["Sir, may I help you?": "Nope, just lookin' 👀",
                                                  "Are you sure?": "Yeah, I'm just waiting for my wife.",
                                                  "Alright, have a nice weekend!": "Thanks, you too."])
 
         verify(mock, times(2)).readWritePropertyV.get()
     }
 
-    func testComputeAsync() async {
+    @Test
+    func computeAsync() async {
         let expectedReturn = (MockTestedClass(), 10)
         let mock = createMock(value: expectedReturn.1, classy: expectedReturn.0)
         stub(mock) { mock in
@@ -359,12 +384,13 @@ final class GenericProtocolTest: XCTestCase {
 
         let actualReturn = await mock.computeAsync(classy: expectedReturn.0, value: expectedReturn.1)
         
-        XCTAssertTrue(expectedReturn.0 === actualReturn.0)
-        XCTAssertEqual(expectedReturn.1, actualReturn.1)
-        verify(mock).computeAsync(classy: expectedReturn.0, value: expectedReturn.1)
+        #expect(expectedReturn.0 === actualReturn.0)
+        #expect(expectedReturn.1 == actualReturn.1)
+        verify(mock).computeAsync(classy: sameInstance(as: expectedReturn.0), value: expectedReturn.1)
     }
 
-    func testNoReturnAsync() async {
+    @Test
+    func noReturnAsync() async {
         let mock = createMock(value: 10)
         stub(mock) { mock in
             when(mock.noReturnAsync()).thenDoNothing()
@@ -377,90 +403,81 @@ final class GenericProtocolTest: XCTestCase {
     
     // MARK: - MockMixedPrimaryAssociatedTypeProtocol
     
-    private typealias ConvertClosure = @MainActor @Sendable (Int, String) async throws -> Int?
+    private typealias ConvertClosure = @MainActor @Sendable (Int, String) async throws -> sending Int?
     
     private func createMock() -> MockMixedPrimaryAssociatedTypeProtocol<String, Int> {
         MockMixedPrimaryAssociatedTypeProtocol()
     }
 
-    func testDefaultOutputProperty() {
+    @Test
+    func defaultOutputProperty() {
         let mock = createMock()
         let expected = 77
         stub(mock) { mock in
             when(mock.defaultOutput.get).thenReturn(expected)
         }
 
-        XCTAssertEqual(mock.defaultOutput, expected)
+        #expect(mock.defaultOutput == expected)
         verify(mock).defaultOutput.get()
     }
 
-    func testConvertToOutputStubbing() async throws {
+    @Test
+    func convertToOutputStubbing() async throws {
         let mock = createMock()
         let value = 5
         let input = "input"
         let expected = 123
         
         stub(mock) { mock in
-            when(mock.convertToOutput(value: anyInt(), input: anyString(), convert: any(ConvertClosure.self)))
+            when(mock.convertToOutput(value: any(), input: any(), convert: any(ConvertClosure.self)))
                 .thenReturn(expected)
         }
-        let closure: @MainActor @Sendable (Int, String) async throws -> Int? = { _, _ in nil }
+        let closure: @MainActor @Sendable (Int, String) async throws -> sending Int? = { _, _ in nil }
 
         let actual = try await mock.convertToOutput(value: value, input: input, convert: closure)
 
-        XCTAssertEqual(actual, expected)
+        #expect(actual == expected)
         verify(mock).convertToOutput(value: equal(to: value), input: equal(to: input), convert: any(ConvertClosure.self))
     }
 
-    func testConvertToOutputDefaultImplementation() async throws {
+    @Test
+    func convertToOutputDefaultImplementation() async throws {
         let defaultImpl = MixedPrimaryAssociatedTypeProtocolConformerClass<String, Int>(defaultOutput: 7)
         let mock = createMock()
         mock.enableDefaultImplementation(defaultImpl)
 
         let value = 3
         let input = "abc"
-        let closure: @MainActor @Sendable (Int, String) async throws -> Int? = { value, input in
+        let closure: @MainActor @Sendable (Int, String) async throws -> sending Int? = { value, input in
             value + input.count
         }
         let expected = value + input.count
 
-        XCTAssertEqual(mock.defaultOutput, defaultImpl.defaultOutput)
+        #expect(mock.defaultOutput == defaultImpl.defaultOutput)
         let result = try await mock.convertToOutput(value: value, input: input, convert: closure)
 
-        XCTAssertEqual(result, expected)
+        #expect(result == expected)
         verify(mock).defaultOutput.get()
         verify(mock).convertToOutput(value: equal(to: value), input: equal(to: input), convert: any(ConvertClosure.self))
     }
 
-    func testStructDefaultImplementationReflectsMutations() async throws {
-        var defaultImpl = MixedPrimaryAssociatedTypeProtocolConformerStruct<String, Int>(defaultOutput: 5)
+    @Test
+    func structDefaultImplementation() async throws {
+        let defaultImpl = MixedPrimaryAssociatedTypeProtocolConformerStruct<String, Int>(defaultOutput: 5)
         let mock = createMock()
-        mock.enableDefaultImplementation(mutating: &defaultImpl)
+        mock.enableDefaultImplementation(defaultImpl)
 
-        XCTAssertEqual(mock.defaultOutput, 5)
-
-        defaultImpl.defaultOutput = 9
-
-        XCTAssertEqual(mock.defaultOutput, 9)
+        #expect(mock.defaultOutput == 5)
         
         let value = 3
         let input = "abc"
 
-        let fallback: @MainActor @Sendable (Int, String) async throws -> Int? = { _, _ in nil }
+        let fallback: @MainActor @Sendable (Int, String) async throws -> sending Int? = { _, _ in nil }
         let result = try await mock.convertToOutput(value: value, input: input, convert: fallback)
 
-        XCTAssertEqual(result, 9)
-        verify(mock, times(2)).defaultOutput.get()
+        #expect(result == 5)
+        verify(mock).defaultOutput.get()
         verify(mock).convertToOutput(value: equal(to: value), input: equal(to: input), convert: any(ConvertClosure.self))
     }
 }
 
-extension MockTestedClass: Matchable{
-    public typealias MatchedType = MockTestedClass
-    
-    public var matcher: ParameterMatcher<MockTestedClass> {
-        return ParameterMatcher<MockTestedClass> { other in
-            return self === other
-        }
-    }
-}

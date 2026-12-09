@@ -1,22 +1,31 @@
-# output = "Tests/Swift/Generated/GeneratedMocks.swift"
+# The runtime test suite's mocks. `CuckooPlugin` generates one file per dependency of the `CuckooMocks` target,
+# from the module here with the same name, so keep the names in step with Package.swift. The test-only
+# `CuckooSingleFileTestPlugin` generates every module into one file for `CuckooSingleFileMocks`.
 
-[modules.Cuckoo]
+[modules.CuckooTestSources]
 imports = ["Foundation"]
-testableImports = ["Cuckoo"]
-sources = [
-    "Tests/Swift/Source/*.swift",
-]
+testableImports = ["Cuckoo", "CuckooTestSources"]
+# Naming the Swift module the sources belong to lets the mocks import each of their types by name, so a
+# same-named type of another import (SwiftUI's `Namespace` next to the one in GenericClass.swift) isn't
+# ambiguous. The plugins know the module of a listed file; a `sources` table spells it out.
+sources = { CuckooTestSources = ["Tests/Swift/Source/*.swift"] }
 exclude = [
     "ExcludedTestClass",
     "ExcludedProtocol",
 ]
 # regex = ""
-output = "Tests/Swift/Generated/GeneratedMocks.swift"
 
-[modules.Cuckoo.options]
-glob = true
+[modules.CuckooTestSources.options]
 keepDocumentation = false
 
-[modules.Cuckoo.xcodeproj]
-path = "Generator"
-target = "Cuckoonator"
+# No `sources`: the plugins pass the files of the target with the module's name, with `--source` (or `--sources-list`
+# for a long list).
+[modules.CuckooPluginTestSources]
+testableImports = ["Cuckoo", "CuckooPluginTestSources"]
+
+# Built with MainActor default isolation; no `sources`, so the plugins pass the target's files.
+[modules.CuckooMainActorTestSources]
+testableImports = ["Cuckoo", "CuckooMainActorTestSources"]
+
+[modules.CuckooMainActorTestSources.options]
+defaultIsolation = "MainActor"

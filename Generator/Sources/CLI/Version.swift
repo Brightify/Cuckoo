@@ -1,1 +1,1 @@
-let version = "2.0.10"
+let version = "3.0.0-beta.6"

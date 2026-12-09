@@ -1,49 +1,19 @@
-# Xcode
+# Xcode and SwiftPM
 .build/
 build/
-*.pbxuser
-!default.pbxuser
-*.mode1v3
-!default.mode1v3
-*.mode2v3
-!default.mode2v3
-*.perspectivev3
-!default.perspectivev3
 xcuserdata
-*.xccheckout
-*.moved-aside
 DerivedData
-*.hmap
-*.ipa
 *.xcuserstate
-
-# CocoaPods
-Pods
-
-.DS_Store
-default.profraw
-Tests/**/Generated/*.swift
-Generator/*.app
-
-# AppCode
-.idea/
-
-cuckoonator
-.fastlane
-
-Cuckoo.xcodeproj
-Cuckoo.xcworkspace
-
 .swiftpm/xcode/package.xcworkspace/contents.xcworkspacedata
 
-Cuckoo.xcworkspace
-
-Tuist/Dependencies/graph.json
-Tuist/Dependencies/SwiftPackageManager
-Tuist/Dependencies/Cocoapods
-
-Generator/GeneratedMocks.swift
-Generator/Generator.xcodeproj
+.DS_Store
 .vscode
 .agents
 skills-lock.json
+
+# The release workflow's downloaded parts and bundle
+/bundle/
+/parts/
+
+# Installed by scripts/install-scheme.sh
+.swiftpm/xcode/xcshareddata/xcschemes/CuckooTests.xcscheme

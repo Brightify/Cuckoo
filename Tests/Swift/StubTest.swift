@@ -1,94 +1,9 @@
 import Cuckoo
 import Testing
-import XCTest
 @testable import CuckooMocks
+@testable import CuckooTestSources
 
-final class StubTest: XCTestCase {
-    private var stub: ClassForStubTestingStub!
-
-    override func setUp() {
-        super.setUp()
-        
-        stub = ClassForStubTestingStub()
-    }
-
-    func testIntProperty() {
-        stub.intProperty = 1
-        XCTAssertEqual(0, stub.intProperty)
-    }
-
-    func testArrayProperty() {
-        stub.arrayProperty = [1]
-        XCTAssertEqual([], stub.arrayProperty)
-    }
-
-    func testSetProperty() {
-        stub.setProperty = Set([1])
-        XCTAssertEqual(Set(), stub.setProperty)
-    }
-
-    func testDictionaryProperty() {
-        stub.dictionaryProperty = ["a": 1]
-        XCTAssertEqual([:], stub.dictionaryProperty)
-    }
-
-    func testTuple1() {
-        stub.tuple1 = (2)
-        XCTAssertTrue((0) == stub.tuple1)
-    }
-
-    func testTuple2() {
-        stub.tuple2 = (2, 1)
-        XCTAssertTrue((0, 0) == stub.tuple2)
-    }
-
-    func testTuple3() {
-        stub.tuple3 = (2, 1, true)
-        XCTAssertTrue((0, 0, false) == stub.tuple3)
-    }
-
-    func testTuple4() {
-        stub.tuple4 = (2, 1, 1, 1)
-        XCTAssertTrue((0, 0, 0, 0) == stub.tuple4)
-    }
-
-    func testTuple5() {
-        stub.tuple5 = (2, 1, 1, 1, 1)
-        XCTAssertTrue((0, 0, 0, 0, 0) == stub.tuple5)
-    }
-
-    func testTuple6() {
-        stub.tuple6 = (2, "A", 1, 1, 1, 1)
-        XCTAssertTrue((0, "", 0, 0, 0, 0) == stub.tuple6)
-    }
-
-    func testIntFunction() {
-        stub.intProperty = 1
-        XCTAssertEqual(0, stub.intFunction())
-    }
-
-    func testArrayFunction() {
-        stub.arrayProperty = [1]
-        XCTAssertEqual([], stub.arrayFunction())
-    }
-
-    func testSetFunction() {
-        stub.setProperty = Set([1])
-        XCTAssertEqual(Set(), stub.setFunction())
-    }
-
-    func testDictionaryFunction() {
-        stub.dictionaryProperty = ["a": 1]
-        XCTAssertEqual([:], stub.dictionaryFunction())
-    }
-
-    func testVoidFunction() {
-        // Test for crash
-        stub.voidFunction()
-    }
-}
-
-struct StubSwiftTestingTests {
+struct StubTest {
     let stub = ClassForStubTestingStub()
 
     @Test
@@ -116,39 +31,25 @@ struct StubSwiftTestingTests {
     }
 
     @Test
-    func tuple1() {
-        stub.tuple1 = (2)
-        #expect(stub.tuple1 == (0))
-    }
-
-    @Test
     func tuple2() {
         stub.tuple2 = (2, 1)
         #expect(stub.tuple2 == (0, 0))
     }
 
     @Test
-    func tuple3() {
-        stub.tuple3 = (2, 1, true)
-        #expect(stub.tuple3 == (0, 0, false))
+    func tuple7() {
+        stub.tuple7 = (2, 2, 2, 2, 2, 2, 2)
+        let value = stub.tuple7
+        #expect([value.0, value.1, value.2, value.3, value.4, value.5, value.6] == [0, 0, 0, 0, 0, 0, 0])
     }
 
     @Test
-    func tuple4() {
-        stub.tuple4 = (2, 1, 1, 1)
-        #expect(stub.tuple4 == (0, 0, 0, 0))
-    }
-
-    @Test
-    func tuple5() {
-        stub.tuple5 = (2, 1, 1, 1, 1)
-        #expect(stub.tuple5 == (0, 0, 0, 0, 0))
-    }
-
-    @Test
-    func tuple6() {
-        stub.tuple6 = (2, "A", 1, 1, 1, 1)
-        #expect(stub.tuple6 == (0, "", 0, 0, 0, 0))
+    func tupleWithOptionalAndArray() {
+        stub.tupleWithOptionalAndArray = (2, "B", [2])
+        let value = stub.tupleWithOptionalAndArray
+        #expect(value.0 == 0)
+        #expect(value.1 == nil)
+        #expect(value.2 == [])
     }
 
     @Test
@@ -176,7 +77,7 @@ struct StubSwiftTestingTests {
     }
 
     @Test
-    func testVoidFunction() {
+    func voidFunction() {
         // Test for crash
         stub.voidFunction()
     }

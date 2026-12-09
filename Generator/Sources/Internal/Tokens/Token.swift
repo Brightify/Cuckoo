@@ -1,30 +1,8 @@
-protocol Token: Serializable {
-    var parent: Reference<Token>? { get set }
+protocol Token: Sendable {
+    var parent: Reference<any Token>? { get set }
 }
 
 extension Token {
-    func serialize() -> GeneratorContext {
-        commonSerialize()
-    }
-
-    func commonSerialize() -> GeneratorContext {
-        [
-            [
-                "@type": "\(type(of: self))",
-                "isImplementation": isClass,
-                "hasParent": parent != nil,
-            ],
-            (self as? ContainerToken)?.containerSerialize(),
-            (self as? HasName)?.nameSerialize(),
-            (parent?.value as? HasName).map { ["parentFullyQualifiedName": $0.fullyQualifiedName] },
-            (self as? HasGenerics)?.genericsSerialize(),
-            asProtocol.map { ["isNSObjectProtocol": $0.isNSObjectProtocol] },
-            (self as? HasInheritance)?.inheritanceSerialize(),
-        ]
-        .compactMap { $0 }
-        .merge()
-    }
-
     var isMockable: Bool {
         [isClass, isProtocol, isVariable, isMethod].contains(true)
     }

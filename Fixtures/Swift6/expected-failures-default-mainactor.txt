@@ -1,0 +1,16 @@
+# Fixtures whose generated mocks don't compile yet with -default-isolation MainActor, one name per line.
+# CI runs (the script sets the Cuckoofile's defaultIsolation = "MainActor" to match): SWIFT6_MATRIX_EXPECTED=Fixtures/Swift6/expected-failures-default-mainactor.txt scripts/swift6-matrix.sh -default-isolation MainActor
+# The script fails on an unlisted failure and on a listed fixture that now passes.
+#
+# A subclass of a class that uses its implicit init doesn't compile in this mode, with or without
+# Cuckoo: `class Base {}; final class Sub: Base {}` fails with "main actor-isolated initializer
+# 'init()' has different actor isolation from nonisolated overridden declaration" (Swift 6.2-6.4).
+# Fixture 50 shows it; the other fixtures that mock a class declare `init() {}` to avoid it. When 50
+# passes, Swift has fixed it.
+50_ImplicitInitDefaultMainActor: has different actor isolation from nonisolated overridden declaration
+
+# Must fail: a Sendable mock rejects a matcher that keeps a non-Sendable value.
+32_SharedMockRejectsNonSendable: [fixture] type 'Token' does not conform to the 'Sendable' protocol
+
+# Must fail: verifying a main-actor mock needs the main actor.
+51_VerifyMainActorMockOffActor: [fixture] call to main actor-isolated instance method 'render'

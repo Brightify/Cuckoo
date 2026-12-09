@@ -1,60 +1,367 @@
 name: Run tests
-on: [push, pull_request]
+# A pull request into master is tested by its pull_request run, which reports the required
+# "CI passed" check. A pull request stacked on another branch isn't: its run couldn't merge it,
+# and GitHub restacks it onto master, which starts its run, once the one below merges. Pushes are
+# tested only on master, after a merge. Run the workflow by hand (workflow_dispatch) to test a
+# branch without a pull request into master.
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+# One run per pull request (or per branch for workflow_dispatch). A new push to a pull request
+# cancels its run in progress. Each push to master gets its own group, so every merge's run starts and
+# finishes: in a shared group, a pending run is replaced by the next one queued.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.sha) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+# The jobs only read the repository; a job that needs more asks for it.
+permissions:
+  contents: read
 
+# Every macOS job uses its image's default Xcode, so each image covers one Swift version.
+# macos-15 isn't used: its default is Xcode 16.4 / Swift 6.1, below the Swift 6.2 minimum.
+# Swift 6.4 made swiftbuild the default build system; older toolchains use the native one.
+# SwiftPM 6.4 deprecates native, so Linux tests 6.4 with swiftbuild only. On macOS each image runs only its
+# default build system, because macOS runners queue far longer than Linux ones.
+# Package.resolved pins the newest swift-syntax; Linux jobs also pin the first release of every older major
+# Package.swift allows, so each one the generator can build with stays tested.
+# Each job's timeout is about three times its usual run, so a hung job fails rather than running for six hours.
 jobs:
-  build_macOS:
-    name: Build Package on macOS
-    runs-on: macos-15
+  # Whether the change can affect the code: a pull request that touches only the CHANGELOG, the README or docs/
+  # skips the macOS jobs and the TSan job, which take longest and test nothing such a change can break. The Linux
+  # jobs still run (their tests parse the DocC articles' Cuckoofile examples), and every other event runs everything.
+  changes:
+    name: What the change touches
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      code: ${{ steps.files.outputs.code }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: List available Xcode versions
-        run: ls /Applications | grep Xcode
-      - name: Show current version of Xcode
-        run: xcodebuild -version
-      - name: Build Package
-        run: swift build
-
-  test_macOS:
-    name: Build and Test on macOS
-    runs-on: macos-15
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: List available Xcode versions
-        run: ls /Applications | grep Xcode
-      - name: Show current version of Xcode
-        run: xcodebuild -version
-      - uses: jdx/mise-action@v2
-        with:
-          install: false
-          experimental: true
-      - name: Test
+      - id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          make
-          set -o pipefail && xcodebuild test -scheme "Cuckoo-macOS" -workspace Cuckoo.xcworkspace \
-            | xcbeautify --renderer github-actions
+          if [ "${{ github.event_name }}" != pull_request ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Fetched on its own, so a failed call fails the job (and CI passed) rather than reading as no files. A
+          # renamed file counts by both its paths, and a list with no files runs everything.
+          files="$(gh api --paginate "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files" \
+            --jq '.[] | .filename, (.previous_filename // empty)')"
+          if [ -z "$files" ] || grep -qvE '^(CHANGELOG\.md$|README\.md$|docs/)' <<<"$files"; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  generator_linux:
+    name: SwiftPM tests and Swift 6 matrix on Linux (Swift ${{ matrix.swift }}, ${{ matrix.build-system }}${{ matrix.swift-syntax && format(', swift-syntax {0}', matrix.swift-syntax) || '' }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container: swift:${{ matrix.swift }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { swift: "6.2", build-system: native }
+          - { swift: "6.2", build-system: native, swift-syntax: "602.0.0" }
+          - { swift: "6.3", build-system: native, swift-syntax: "603.0.0" }
+          - { swift: "6.3", build-system: native }
+          - { swift: "6.4", build-system: swiftbuild }
+    env:
+      SWIFT_BUILD_FLAGS: --build-system ${{ matrix.build-system }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Pin swift-syntax ${{ matrix.swift-syntax }}
+        if: matrix.swift-syntax
+        # A fresh checkout has no resolved dependencies yet, so resolve them before pinning one.
+        run: |
+          swift package resolve
+          swift package resolve swift-syntax --version ${{ matrix.swift-syntax }}
+      - name: Generator and runtime tests
+        run: swift test $SWIFT_BUILD_FLAGS
+      - name: Swift 6 matrix
+        run: scripts/swift6-matrix.sh
+      - name: Swift 6 matrix with default MainActor isolation
+        run: scripts/swift6-matrix.sh -default-isolation MainActor
+        env:
+          SWIFT6_MATRIX_EXPECTED: Fixtures/Swift6/expected-failures-default-mainactor.txt
+
+  # The Swift 7 language mode's upcoming features, which projects can already turn on. Our targets adopt the ones
+  # that only change what compiles (Package.swift); this job adds the rest. Generated mocks build in the user's
+  # module with the user's settings, so the fixtures also build with every feature on, and the way a new Xcode 26
+  # project builds its code (default MainActor isolation plus Approachable Concurrency). Each list of expected
+  # failures is the one its configuration shares with the generator_linux job.
+  swift7_linux:
+    name: Swift 7 upcoming features on Linux (Swift ${{ matrix.swift }}, ${{ matrix.build-system }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container: swift:${{ matrix.swift }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { swift: "6.2", build-system: native }
+          - { swift: "6.4", build-system: swiftbuild }
+    env:
+      SWIFT_BUILD_FLAGS: --build-system ${{ matrix.build-system }}
+      FEATURES: >-
+        ExistentialAny MemberImportVisibility InternalImportsByDefault
+        InferIsolatedConformances NonisolatedNonsendingByDefault ImmutableWeakCaptures
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Generator and runtime tests with every feature on
+        run: CUCKOO_UPCOMING_FEATURES="$(echo $FEATURES | tr ' ' ',')" swift test $SWIFT_BUILD_FLAGS
+      - name: Swift 6 matrix with every feature on
+        run: scripts/swift6-matrix.sh $(printf -- '-enable-upcoming-feature %s ' $FEATURES)
+      - name: Swift 6 matrix as a new Xcode 26 project
+        run: |
+          scripts/swift6-matrix.sh -default-isolation MainActor \
+            -enable-upcoming-feature InferIsolatedConformances -enable-upcoming-feature NonisolatedNonsendingByDefault
+        env:
+          SWIFT6_MATRIX_EXPECTED: Fixtures/Swift6/expected-failures-default-mainactor.txt
+
+  # The runtime's DocC documentation, built with the toolchain's docc. Any docc warning (a broken symbol link, a
+  # documented parameter that doesn't exist) fails the job.
+  docs_linux:
+    name: Documentation (Swift 6.3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: swift:6.3
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build the documentation
+        run: scripts/build-docs.sh
+      # The release workflow runs scripts no other job does, so a syntax error in one, or a version bump that misses
+      # a file, would otherwise only show up on release day.
+      - name: Check the scripts and the version
+        run: |
+          for script in scripts/*.sh; do bash -n "$script"; done
+          scripts/check-version.sh
+
+  # The release workflow's prebuilt generator, built and tested here so a change that breaks the release build
+  # shows up in its PR rather than on release day. Linux only here: master's runs build the macOS bundle in the
+  # generator_macOS job, and a `dry_run` of the Release workflow builds and tests every part without publishing.
+  bundle_linux:
+    name: Prebuilt generator bundle on Linux (Swift 6.3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    # The release builds the Linux parts on Ubuntu 22.04, for the oldest glibc they need.
+    container: swift:6.3-jammy
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install zip
+        run: apt-get update -qq && apt-get install -y -qq zip
+      - name: Build the bundle
+        run: |
+          scripts/build-artifactbundle.sh build parts
+          scripts/build-artifactbundle.sh merge "$(sed -nE 's/^let version = "(.*)"$/\1/p' Generator/Sources/CLI/Version.swift)" bundle/CuckooGenerator.artifactbundle parts
+      - name: Smoke test
+        run: scripts/smoke-test-artifactbundle.sh bundle/CuckooGenerator.artifactbundle
+
+  tsan_linux:
+    name: Runtime tests under the Thread Sanitizer on Linux (Swift 6.3)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # TSan can't map its shadow memory with the runner kernel's default ASLR entropy (32 bits on
+      # Ubuntu 26.04), and a container job can't change the host's sysctl, so this job runs the Swift
+      # image itself.
+      - name: Lower ASLR entropy for TSan
+        run: sudo sysctl -w vm.mmap_rnd_bits=28
+      - name: Runtime tests with --sanitize=thread
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src swift:6.3 \
+            swift test --sanitize=thread --filter CuckooTests
+
+  # The runtime as users' release builds compile it: the optimizer can shorten values' lifetimes, which once released
+  # a mock's removed stubs inside its lock and deadlocked a deinit that read the mock.
+  release_linux:
+    name: Runtime tests in release mode on Linux (Swift 6.4, swiftbuild)
+    runs-on: ubuntu-latest
+    # The whole package builds optimized, swift-syntax included.
+    timeout-minutes: 45
+    container: swift:6.4
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Runtime tests with -c release
+        run: swift test -c release --build-system swiftbuild --filter CuckooTests
+
+  generator_macOS:
+    name: SwiftPM tests and Swift 6 matrix on ${{ matrix.runner }} (${{ matrix.build-system }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ${{ matrix.runner }}
+    # Master's runs also build the generator bundle (below), which takes about as long again.
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 30 || 60 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-26, build-system: native }
+          - { runner: xcode-27, build-system: swiftbuild }
+    env:
+      SWIFT_BUILD_FLAGS: --build-system ${{ matrix.build-system }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Show toolchain
+        run: |
+          ls -d /Applications/Xcode*.app
+          echo "::notice title=Toolchain::$(xcodebuild -version | tr '\n' ' ')/ $(swift --version 2>&1 | head -1) / SDKROOT=${SDKROOT:-unset}"
+      - name: Generator and runtime tests
+        run: swift test $SWIFT_BUILD_FLAGS
+      - name: Swift 6 matrix
+        run: scripts/swift6-matrix.sh
+      - name: Swift 6 matrix with default MainActor isolation
+        run: scripts/swift6-matrix.sh -default-isolation MainActor
+        env:
+          SWIFT6_MATRIX_EXPECTED: Fixtures/Swift6/expected-failures-default-mainactor.txt
+      # The macOS generator bundle, built as Release builds it: universal, so the Intel slice users on Intel Macs get
+      # is built somewhere before release day. It's slow, so only master's runs and manual ones build it; a pull
+      # request that breaks it shows up on master right after it merges.
+      - name: Build and smoke-test the generator bundle
+        if: github.event_name != 'pull_request' && matrix.runner == 'macos-26'
+        run: |
+          scripts/build-artifactbundle.sh build parts
+          scripts/build-artifactbundle.sh merge "$(sed -nE 's/^let version = "(.*)"$/\1/p' Generator/Sources/CLI/Version.swift)" bundle/CuckooGenerator.artifactbundle parts
+          scripts/smoke-test-artifactbundle.sh bundle/CuckooGenerator.artifactbundle
 
   test_iOS:
-    name: Build and Test on iOS simulator
-    runs-on: macos-15
+    name: Build and Test on Apple simulators (${{ matrix.runner }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, xcode-27]
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
-      - name: List available Xcode versions
-        run: ls /Applications | grep Xcode
-      - name: Show current version of Xcode
-        run: xcodebuild -version
-      - uses: jdx/mise-action@v2
-        with:
-          install: false
-          experimental: true
-      - name: Test
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Show toolchain
+        run: echo "::notice title=Toolchain::$(xcodebuild -version | tr '\n' ' ')/ $(swift --version 2>&1 | head -1)"
+      - name: Pick a simulator
         run: |
-          make
-          set -o pipefail && xcodebuild test -scheme "Cuckoo-iOS" -workspace Cuckoo.xcworkspace \
-            -destination "platform=iOS Simulator,name=iPhone 16,OS=18.6" \
+          # Use whichever iPhone simulator the image ships, rather than pinning a model and OS.
+          SIMULATOR_ID="$(xcrun simctl list devices available iPhone | grep -m1 -oE '[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}')"
+          echo "::notice title=Simulator::$(xcrun simctl list devices available | grep "$SIMULATOR_ID")"
+          echo "IOS_SIMULATOR_ID=$SIMULATOR_ID" >> "$GITHUB_ENV"
+          # Boot it now, so its system finishes starting up while the package builds.
+          xcrun simctl boot "$SIMULATOR_ID"
+      # The CuckooTests scheme (scripts/install-scheme.sh) builds only the runtime side for the simulator; the
+      # generator is built for macOS, as the mock plugin's tool. tvOS and watchOS are build-only: the runtime is plain
+      # Swift, so what can break there is compile-time (APIs, availability, imports).
+      # Xcode 26.6 also builds the generator's dependencies for the destination, so they all have to build
+      # for tvOS and watchOS too. Every step builds the arm64 slice only, the plugin's tool included, which would
+      # otherwise build universal: the runners are Apple Silicon, and Xcode 27.2's linker warns on x86_64 objects
+      # that prelink an @objc protocol with a Swift protocol inheriting an Objective-C one (roadmap item 11). The
+      # Intel slice users get is built by the generator bundle step, on master.
+      - name: Install the CuckooTests scheme
+        run: scripts/install-scheme.sh
+      - name: Test the package on iOS
+        run: |
+          set -o pipefail && xcodebuild test -scheme CuckooTests -skipPackagePluginValidation \
+            -destination "platform=iOS Simulator,id=$IOS_SIMULATOR_ID" ARCHS=arm64 \
             | xcbeautify --renderer github-actions
+      - name: Build the package tests for tvOS
+        run: |
+          set -o pipefail && xcodebuild build-for-testing -scheme CuckooTests -skipPackagePluginValidation \
+            -destination "generic/platform=tvOS Simulator" ARCHS=arm64 \
+            | xcbeautify --renderer github-actions
+      - name: Build the package tests for watchOS
+        run: |
+          set -o pipefail && xcodebuild build-for-testing -scheme CuckooTests -skipPackagePluginValidation \
+            -destination "generic/platform=watchOS Simulator" ARCHS=arm64 \
+            | xcbeautify --renderer github-actions
+      # The plugin's Xcode entry point, which the package's own schemes never run: an Xcode project whose two test
+      # targets use the plugin, each with a Cuckoofile entry that lists its sources.
+      - name: Test an Xcode project that uses the plugin
+        run: |
+          # One framework and its tests alone: a test target given another target's mocks fails to build. First, while
+          # the project's DerivedData is empty, so the other targets' products can't satisfy those mocks' imports.
+          set -o pipefail && xcodebuild test -project Fixtures/XcodeProject/XApp.xcodeproj -scheme ShopOnly \
+            -skipPackagePluginValidation -destination "platform=macOS" ARCHS=arm64 \
+            | xcbeautify --renderer github-actions
+          set -o pipefail && xcodebuild test -project Fixtures/XcodeProject/XApp.xcodeproj -scheme XApp \
+            -skipPackagePluginValidation -destination "platform=macOS" ARCHS=arm64 \
+            | xcbeautify --renderer github-actions
+      # A synchronized folder's new file reaches the build without regenerating the project: Xcode passes it to the
+      # plugin, whose next build mocks it.
+      - name: Add a file to the Xcode project's synchronized folders and build again
+        working-directory: Fixtures/XcodeProject
+        run: |
+          printf 'protocol Auditor {\n    func approve(_ amount: Int) -> Bool\n}\n' > Ledger/Auditor.swift
+          cat > LedgerTests/AuditorTests.swift <<'SWIFT'
+          import Cuckoo
+          import Testing
+          @testable import Ledger
+
+          @Test(.cuckoo())
+          func aFileAddedToTheSynchronizedFolderIsMocked() {
+              let auditor = MockAuditor()
+              stub(auditor) { stub in
+                  when(stub.approve(any())).thenReturn(true)
+              }
+              #expect(auditor.approve(5))
+          }
+          SWIFT
+          set -o pipefail && xcodebuild test -project XApp.xcodeproj -scheme XApp -only-testing LedgerTests \
+            -skipPackagePluginValidation -destination "platform=macOS" ARCHS=arm64 \
+            | xcbeautify --renderer github-actions
+
+  # The single check that master's ruleset requires. It depends on every other job, so
+  # adding or removing matrix entries never leaves the ruleset requiring a stale check name.
+  ci_passed:
+    name: CI passed
+    if: always()
+    needs: [changes, generator_linux, swift7_linux, docs_linux, bundle_linux, tsan_linux, release_linux, generator_macOS, test_iOS]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+    steps:
+      # Only the jobs the changes job gates (TSan, macOS and the Apple simulators) skip, and only when the change
+      # touches no code; any other skip is a failure.
+      - name: Fail unless every job succeeded
+        if: >-
+          contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') ||
+          (needs.changes.outputs.code != 'false' && contains(needs.*.result, 'skipped')) ||
+          needs.changes.result != 'success' || needs.generator_linux.result != 'success' ||
+          needs.swift7_linux.result != 'success' || needs.docs_linux.result != 'success' ||
+          needs.bundle_linux.result != 'success' || needs.release_linux.result != 'success'
+        run: |
+          echo '${{ toJSON(needs) }}'
+          exit 1
+      # A matrix job's result in `needs` reads `success` even when some of its legs were cancelled, such as a macOS
+      # leg that never got a runner, so every leg's own conclusion is checked too.
+      - name: Fail unless every matrix leg succeeded
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SKIPS_ALLOWED: ${{ needs.changes.outputs.code == 'false' }}
+        run: |
+          not_passed="$(gh api --paginate "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/jobs?filter=latest" \
+            --jq '.jobs[] | select(.name != "CI passed" and .conclusion != "success")
+              | select(.conclusion != "skipped" or env.SKIPS_ALLOWED != "true"
+                or ((.name | startswith("Runtime tests under the Thread Sanitizer") or startswith("Build and Test on Apple simulators")
+                  or (startswith("SwiftPM tests and Swift 6 matrix on ") and (startswith("SwiftPM tests and Swift 6 matrix on Linux") | not))) | not))
+              | "\(.name): \(.conclusion // .status)"')"
+          if [ -n "$not_passed" ]; then
+            echo "$not_passed"
+            exit 1
+          fi

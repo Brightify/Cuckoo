@@ -1,0 +1,3 @@
+# Fixtures that fail only on Swift 6.2, in every mode.
+# 54: the mock forwards to a deprecated requirement, a warning only Swift 6.4's @diagnose can silence.
+54_DeprecatedRequirements: is deprecated

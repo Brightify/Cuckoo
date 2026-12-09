@@ -1,108 +1,106 @@
-import XCTest
+import Foundation
+import Testing
 import Cuckoo
 @testable import CuckooMocks
+@testable import CuckooTestSources
 
-extension GenericClass: Mocked {
-    public typealias MockType = MockGenericClass<T, U, V>
-}
+struct GenericClassTest {
+    private let mock: MockGenericClass<Int, String, Bool> = MockGenericClass(theT: 10, theU: "Hello, generics!", theV: false)
+    private let original: GenericClass<Int, String, Bool> = GenericClass(theT: 42, theU: "Hello world!", theV: false)
 
-final class GenericClassTest: XCTestCase {
-    private var mock: MockGenericClass<Int, String, Bool>!
-    private var original: GenericClass<Int, String, Bool>!
-
-    override func setUp() {
-        super.setUp()
-
-        mock = MockGenericClass(theT: 10, theU: "Hello, generics!", theV: false)
-        original = GenericClass(theT: 42, theU: "Hello world!", theV: false)
-    }
-
-    func testReadWritePropertyWithMockCreator() {
-        let mock = createMock(for: GenericClass<Int, String, Bool>.self) { builder, stub in
+    @Test
+    func readWritePropertyWithMockCreator() {
+        let mock = createMock(MockGenericClass<Int, String, Bool>.self) { builder, stub in
             when(stub.readWritePropertyU.get).thenReturn("a")
 
             return MockGenericClass(theT: 0, theU: "", theV: true)
         }
 
-        XCTAssertEqual(mock.readWritePropertyU, "a")
+        #expect(mock.readWritePropertyU == "a")
         verify(mock).readWritePropertyU.get()
     }
 
-    func testReadWriteProperty() {
+    @Test
+    func readWriteProperty() {
         stub(mock) { mock in
             when(mock.readWritePropertyV.get).thenReturn(true)
         }
 
-        XCTAssertEqual(mock.readWritePropertyV, true)
+        #expect(mock.readWritePropertyV == true)
         verify(mock).readWritePropertyV.get()
     }
 
-    func testConstantProperty() {
+    @Test
+    func constantProperty() {
         mock.enableDefaultImplementation(original)
-        XCTAssertEqual(mock.constant, 10.0)
+        #expect(mock.constant == 10.0)
     }
 
-    func testModification() {
+    @Test
+    func modification() {
         mock.enableDefaultImplementation(original)
         let numbers = [127, 0, 0, 1]
         for number in numbers {
             original.readWritePropertyT = number
-            XCTAssertEqual(mock.readWritePropertyT, number)
+            #expect(mock.readWritePropertyT == number)
         }
 
         verify(mock, times(numbers.count)).readWritePropertyT.get()
     }
 
-    func testReadWriteProperties() {
+    @Test
+    func readWriteProperties() {
         var calledT = false
         var calledU = false
         var calledV = false
         stub(mock) { mock in
             when(mock.readWritePropertyT.get).thenReturn(1)
-            when(mock.readWritePropertyT.set(anyInt())).then { _ in calledT = true }
+            when(mock.readWritePropertyT.set(any())).then { _ in calledT = true }
 
             when(mock.readWritePropertyU.get).thenReturn("Hello, mocker!")
-            when(mock.readWritePropertyU.set(anyString())).then { _ in calledU = true }
+            when(mock.readWritePropertyU.set(any())).then { _ in calledU = true }
 
             when(mock.readWritePropertyV.get).thenReturn(false)
             when(mock.readWritePropertyV.set(any())).then { _ in calledV = true }
         }
 
         mock.readWritePropertyT = 0
-        XCTAssertEqual(mock.readWritePropertyT, 1)
-        XCTAssertTrue(calledT)
+        #expect(mock.readWritePropertyT == 1)
+        #expect(calledT)
         verify(mock).readWritePropertyT.get()
         verify(mock).readWritePropertyT.set(0)
 
         mock.readWritePropertyU = "NO MOCKING FOR YOU"
-        XCTAssertEqual(mock.readWritePropertyU, "Hello, mocker!")
-        XCTAssertTrue(calledU)
+        #expect(mock.readWritePropertyU == "Hello, mocker!")
+        #expect(calledU)
         verify(mock).readWritePropertyU.get()
         verify(mock).readWritePropertyU.set("NO MOCKING FOR YOU")
 
         mock.readWritePropertyV = true
-        XCTAssertEqual(mock.readWritePropertyV, false)
-        XCTAssertTrue(calledV)
+        #expect(mock.readWritePropertyV == false)
+        #expect(calledV)
         verify(mock).readWritePropertyV.get()
         verify(mock).readWritePropertyV.set(true)
     }
 
-    func testOptionalProperty() {
+    @Test
+    func optionalProperty() {
         var called = false
         stub(mock) { mock in
             when(mock.optionalProperty.get).thenReturn(nil)
-            when(mock.optionalProperty.set(anyString())).then { _ in called = true }
+            when(mock.optionalProperty.set(any())).then { _ in called = true }
         }
 
         mock.optionalProperty = "tukabel"
 
-        XCTAssertNil(mock.optionalProperty)
-        XCTAssertTrue(called)
+        #expect(mock.optionalProperty == nil)
+        #expect(called)
         verify(mock).optionalProperty.get()
         verify(mock).optionalProperty.set(equal(to: "tukabel"))
     }
 
-    func testNoReturn() {
+    @Test
+    func noReturn() {
         var called = false
         stub(mock) { mock in
             when(mock.noReturn()).then { _ in called = true }
@@ -110,11 +108,12 @@ final class GenericClassTest: XCTestCase {
 
         mock.noReturn()
 
-        XCTAssertTrue(called)
+        #expect(called)
         verify(mock).noReturn()
     }
 
-    func testUnequal() {
+    @Test
+    func unequal() {
         stub(mock) { mock in
             when(mock.unequal(one: false, two: false)).thenReturn(false)
             when(mock.unequal(one: false, two: true)).thenReturn(true)
@@ -122,64 +121,70 @@ final class GenericClassTest: XCTestCase {
             when(mock.unequal(one: true, two: true)).thenReturn(false)
         }
 
-        XCTAssertFalse(mock.unequal(one: false, two: false))
-        XCTAssertTrue(mock.unequal(one: false, two: true))
-        XCTAssertTrue(mock.unequal(one: true, two: false))
-        XCTAssertFalse(mock.unequal(one: true, two: true))
+        #expect(!mock.unequal(one: false, two: false))
+        #expect(mock.unequal(one: false, two: true))
+        #expect(mock.unequal(one: true, two: false))
+        #expect(!mock.unequal(one: true, two: true))
     }
 
-    func testGetThird() {
+    @Test
+    func getThird() {
         stub(mock) { mock in
-            when(mock.getThird(foo: anyInt(), bar: "gimme true", baz: any())).thenReturn(false)
-            when(mock.getThird(foo: anyInt(), bar: "gimme false", baz: any())).thenReturn(true)
+            when(mock.getThird(foo: any(), bar: "gimme true", baz: any())).thenReturn(false)
+            when(mock.getThird(foo: any(), bar: "gimme false", baz: any())).thenReturn(true)
         }
 
-        XCTAssertFalse(mock.getThird(foo: 10, bar: "gimme true", baz: true))
+        #expect(!mock.getThird(foo: 10, bar: "gimme true", baz: true))
         verify(mock).getThird(foo: 10, bar: "gimme true", baz: true)
-        XCTAssertTrue(mock.getThird(foo: 1099, bar: "gimme false", baz: false))
+        #expect(mock.getThird(foo: 1099, bar: "gimme false", baz: false))
         verify(mock).getThird(foo: 1099, bar: "gimme false", baz: false)
     }
 
+    @Test
     func testPrint() {
         stub(mock) { mock in
-            when(mock.print(theT: anyInt())).thenDoNothing()
+            when(mock.print(theT: any())).thenDoNothing()
         }
 
         mock.print(theT: 555)
         verify(mock).print(theT: 555)
     }
 
-    func testEncode() {
+    @Test
+    func encode() throws {
         mock.enableDefaultImplementation(original)
         stub(mock) { mock in
-            when(mock.encode(theU: anyString())).thenCallRealImplementation()
+            when(mock.encode(theU: any())).thenCallRealImplementation()
         }
 
-        let encoder = JSONEncoder()
         let world = "Hello, world!"
-        XCTAssertEqual(mock.encode(theU: world), try! encoder.encode(["root": world]))
+        let expected = try JSONEncoder().encode(["root": world])
+        #expect(mock.encode(theU: world) == expected)
         verify(mock).encode(theU: world)
     }
 
-    func testWithClosure() {
+    @Test
+    func withClosure() {
         stub(mock) { mock in
-            when(mock.withClosure(anyClosure())).then { $0(666) }
+            when(mock.withClosure(any())).then { $0(666) }
         }
 
-        XCTAssertEqual(mock.withClosure { number in number * 2 + 5 }, 1337)
-        verify(mock).withClosure(anyClosure())
+        #expect(mock.withClosure { number in number * 2 + 5 } == 1337)
+        verify(mock).withClosure(any())
     }
 
-    func testWithGenericClosure() {
+    @Test
+    func withGenericClosure() {
         stub(mock) { mock in
-            when(mock.genericClosure(gg: "gg", closure: anyClosure())).thenDoNothing()
+            when(mock.genericClosure(gg: "gg", closure: any())).thenDoNothing()
         }
 
         mock.genericClosure(gg: "gg", closure: { print($0.readWritePropertyT) })
-        verify(mock).genericClosure(gg: "gg", closure: anyClosure())
+        verify(mock).genericClosure(gg: "gg", closure: any())
     }
 
-    func testCompositeGenericParameter() {
+    @Test
+    func compositeGenericParameter() {
         stub(mock) { mock in
             when(mock.genericMethodParameterComposite(g: any())).thenDoNothing()
         }

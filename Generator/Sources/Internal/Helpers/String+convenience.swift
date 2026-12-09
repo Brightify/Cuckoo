@@ -1,4 +1,5 @@
-import Foundation
+import SwiftParser
+import SwiftSyntax
 
 extension String {
     var nilIfEmpty: String? {
@@ -7,28 +8,18 @@ extension String {
 }
 
 extension String {
-    subscript(range: NSRange) -> String {
-        let fromIndex = self.index(self.startIndex, offsetBy: range.location)
-        let toIndex = self.index(fromIndex, offsetBy: range.length)
-        return String(self[fromIndex..<toIndex])
-    }
-}
-
-extension String {
-    func stringMatch(from match: NSTextCheckingResult, at range: Int = 0) -> String {
-        let matchRange = match.range(at: range)
-        let fromIndex = index(startIndex, offsetBy: matchRange.location)
-        let toIndex = index(fromIndex, offsetBy: matchRange.length)
-        return String(self[fromIndex..<toIndex])
+    /// A type written as `Parent<String, Int>`, without its generic arguments: `Parent`.
+    var withoutGenericArguments: String {
+        guard let openingBracket = firstIndex(of: "<") else { return self }
+        return self[..<openingBracket].trimmedSpaces
     }
 
-    func removing(match: NSTextCheckingResult, at range: Int = 0) -> String {
-        let matchRange = match.range(at: range)
-        let fromIndex = index(startIndex, offsetBy: matchRange.location)
-        let toIndex = index(fromIndex, offsetBy: matchRange.length)
-
-        var mutableString = self
-        mutableString.removeSubrange(fromIndex..<toIndex)
-        return mutableString
+    /// A type's top-level generic arguments: `["String", "[Int: Bool]"]` for `Parent<String, [Int: Bool]>`, and
+    /// `["(Int) -> String", "Int"]` for `Parent<(Int) -> String, Int>`.
+    var genericArguments: [String] {
+        let declaration = Parser.parse(source: "typealias __CuckooType = \(self)").statements.first?.item.as(TypeAliasDeclSyntax.self)
+        let type = declaration?.initializer.value
+        let clause = type?.as(IdentifierTypeSyntax.self)?.genericArgumentClause ?? type?.as(MemberTypeSyntax.self)?.genericArgumentClause
+        return clause?.arguments.map { $0.argument.trimmedDescription } ?? []
     }
 }

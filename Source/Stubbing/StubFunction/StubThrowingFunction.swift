@@ -1,18 +1,29 @@
-public protocol StubThrowingFunction: StubFunctionThenTrait, StubFunctionThenReturnTrait, StubFunctionThenThrowTrait, StubFunctionThenThrowingTrait {
+/// The stubbing proxy's handle on a member that returns a value and throws, which `when(…)` takes.
+public protocol StubThrowingFunction: StubFunctionThenTrait, StubFunctionThenReturnTrait, StubFunctionThenThrowTrait {
 }
 
-public struct ProtocolStubThrowingFunction<IN, OUT, ERROR: Error>: StubThrowingFunction {
-    public let stub: ConcreteStub<IN, OUT, ERROR>
+/// The handle on a protocol mock's member that returns a value and throws.
+public struct ProtocolStubThrowingFunction<IN, OUT, ERROR: Error, IMPL, SHARING>: StubThrowingFunction {
+    /// What `thenReturn` accepts, from the mocked type.
+    public typealias Sharing = SHARING
+    /// The stub the `then…` calls add answers to.
+    public let stub: ConcreteStub<IN, OUT, ERROR, IMPL>
 
-    public init(stub: ConcreteStub<IN, OUT, ERROR>) {
+    /// Wraps `stub`. The generated stubbing proxy creates it.
+    public init(stub: ConcreteStub<IN, OUT, ERROR, IMPL>) {
         self.stub = stub
     }
 }
 
-public struct ClassStubThrowingFunction<IN, OUT, ERROR: Error>: StubThrowingFunction, StubFunctionThenCallRealImplementationTrait {
-    public let stub: ConcreteStub<IN, OUT, ERROR>
+/// The handle on a class mock's member that returns a value and throws, which can also call the real implementation.
+public struct ClassStubThrowingFunction<IN, OUT, ERROR: Error, IMPL, SHARING>: StubThrowingFunction, StubFunctionThenCallRealImplementationTrait {
+    /// What `thenReturn` accepts, from the mocked type.
+    public typealias Sharing = SHARING
+    /// The stub the `then…` calls add answers to.
+    public let stub: ConcreteStub<IN, OUT, ERROR, IMPL>
 
-    public init(stub: ClassConcreteStub<IN, OUT, ERROR>) {
+    /// Wraps `stub`. The generated stubbing proxy creates it.
+    public init(stub: ClassConcreteStub<IN, OUT, ERROR, IMPL>) {
         self.stub = stub
     }
 }

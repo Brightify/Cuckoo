@@ -1,4 +1,3 @@
-#warning("TODO: Create a new library and move this file to the library to ensure the use case is the same as our users'")
 import class Foundation.NSArray ;import Foundation
 
 @available(iOS 42.0, *)
@@ -18,6 +17,9 @@ class TestedClass {
 
     private(set) var privateSetProperty: Int = 0
 
+    /// How many times `noReturn()` and `withNoReturnThrows()` ran their own bodies. `final`, so the mock keeps it.
+    final var realImplementationCalls = 0
+
     var readOnlyProperty: String {
         return "a"
     }
@@ -32,7 +34,7 @@ class TestedClass {
     }
 
     @available(iOS 42.0, *)
-    var unavailableProperty: UnavailableProtocol? {
+    var unavailableProperty: (any UnavailableProtocol)? {
         return nil
     }
 
@@ -93,6 +95,7 @@ class TestedClass {
     }
 
     func noReturn() {
+        realImplementationCalls += 1
     }
 
     func count(characters: String) -> Int {
@@ -101,7 +104,7 @@ class TestedClass {
 
     @available(macOS 10.15, iOS 13.0, watchOS 6.0, tvOS 13.0, *)
     func withAsync() async -> Int {
-        return 0
+        return 1
     }
     
     @available(macOS 10.15, iOS 13.0, watchOS 6.0, tvOS 13.0, *)
@@ -110,7 +113,7 @@ class TestedClass {
     
     @available(macOS 10.15, iOS 13.0, watchOS 6.0, tvOS 13.0, *)
     func withAsyncThrows() async throws -> Int {
-        return 0
+        return 2
     }
     
     @available(macOS 10.15, iOS 13.0, watchOS 6.0, tvOS 13.0, *)
@@ -162,6 +165,7 @@ class TestedClass {
     }
 
     func withNoReturnThrows() throws {
+        realImplementationCalls += 1
     }
 
     func withClosure(_ closure: (String) -> Int) -> Int {
@@ -404,22 +408,21 @@ public class InternalFieldsInPublicClass {
     internal func function() { }
 }
 
-#warning("TODO: When this file is moved to a separate library, uncomment and test this code compiles.")
-//public class PublicClassWithInternalFieldsUsingPublicType {
-//    internal var internalField: InternalType = InternalType()
-//    var internalField2: InternalType = InternalType()
-//    func internalFunc(internalType: InternalType) {
-//    }
-//
-//    internal var internalField3: PublicType = PublicType()
-//    var internalField4: PublicType = PublicType()
-//    func internalFunc(publicType: PublicType) {
-//    }
-//}
-//class InternalType {
-//}
-//public class PublicType {
-//}
+public class PublicClassWithInternalFieldsUsingPublicType {
+    internal var internalField: InternalType = InternalType()
+    var internalField2: InternalType = InternalType()
+    func internalFunc(internalType: InternalType) {
+    }
+
+    internal var internalField3: PublicType = PublicType()
+    var internalField4: PublicType = PublicType()
+    func internalFunc(publicType: PublicType) {
+    }
+}
+class InternalType {
+}
+public class PublicType {
+}
 
 class FinalFields {
     final var field: Int? = nil
@@ -515,7 +518,6 @@ class TypeIsRightClass {
     var doublySo = 0.123
     var negative = -1250
     var zero = 0
-    var genericClass = GenericClass<Int, Int, Int>(theT: 1, theU: 2, theV: 3)
     var genericClassAs = GenericClass(theT: 1, theU: 2, theV: 3) as GenericClass<Int, Int, Int>
     var array = [] as [String]
     var boolNo = false

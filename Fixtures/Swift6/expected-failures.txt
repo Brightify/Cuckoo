@@ -1,0 +1,10 @@
+# Fixtures whose generated mocks don't compile yet, one name per line, or `name: text` to require an error
+# containing that text, or `name: [fixture] text` to require it in the fixture's own code rather than its mock.
+# scripts/swift6-matrix.sh fails on any fixture that fails without being listed here,
+# and on any listed fixture that now passes, so remove a line once its fixture is fixed.
+
+# Must fail: a Sendable mock rejects a matcher that keeps a non-Sendable value.
+32_SharedMockRejectsNonSendable: [fixture] type 'Token' does not conform to the 'Sendable' protocol
+
+# Must fail: verifying a main-actor mock needs the main actor.
+51_VerifyMainActorMockOffActor: [fixture] call to main actor-isolated instance method 'render'

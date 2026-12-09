@@ -1,140 +1,155 @@
-import XCTest
+import Foundation
+import Testing
 @testable import Cuckoo
 @testable import CuckooMocks
+@testable import CuckooTestSources
 
-final class StubbingTest: XCTestCase {
-    func testMultipleReturns() {
+struct StubbingTest {
+    @Test
+    func multipleReturns() {
         let mock = MockTestedClass()
         stub(mock) { mock in
             when(mock.readOnlyProperty.get).thenReturn("a").thenReturn("b", "c")
         }
 
-        XCTAssertEqual(mock.readOnlyProperty, "a")
-        XCTAssertEqual(mock.readOnlyProperty, "b")
-        XCTAssertEqual(mock.readOnlyProperty, "c")
-        XCTAssertEqual(mock.readOnlyProperty, "c")
+        #expect(mock.readOnlyProperty == "a")
+        #expect(mock.readOnlyProperty == "b")
+        #expect(mock.readOnlyProperty == "c")
+        #expect(mock.readOnlyProperty == "c")
     }
 
-    func testReturningArray() {
+    @Test
+    func returningArray() {
         let mock = MockTestedClass()
         stub(mock) { mock in
-            when(mock.readOnlyProperty.get).thenReturn(inOrder: ["a", "b", "c"])
+            when(mock.readOnlyProperty.get).thenReturn(contentsOf: ["a", "b", "c"])
         }
 
-        XCTAssertEqual(mock.readOnlyProperty, "a")
-        XCTAssertEqual(mock.readOnlyProperty, "b")
-        XCTAssertEqual(mock.readOnlyProperty, "c")
-        XCTAssertEqual(mock.readOnlyProperty, "c")
+        #expect(mock.readOnlyProperty == "a")
+        #expect(mock.readOnlyProperty == "b")
+        #expect(mock.readOnlyProperty == "c")
+        #expect(mock.readOnlyProperty == "c")
     }
 
-    func testOverrideStubWithMoreGeneralParameterMatcher() {
+    /// No values would leave the stub with no answer, which only a matching call would report: the stubbing
+    /// records a failure itself.
+    @Test
+    func returningAnEmptyArrayFails() {
+        let mock = MockTestedClass()
+        let message = TestUtils.catchCuckooFail {
+            stub(mock) { mock in
+                when(mock.readOnlyProperty.get).thenReturn(contentsOf: [])
+            }
+        }
+        #expect(message == "thenReturn(contentsOf:) got no values, so the stub has no answer. Give it at least one.")
+    }
+
+    @Test
+    func overrideStubWithMoreGeneralParameterMatcher() {
         let mock = MockTestedClass()
         stub(mock) { mock in
             when(mock.count(characters: "a")).thenReturn(2)
-            when(mock.count(characters: anyString())).thenReturn(1)
+            when(mock.count(characters: any())).thenReturn(1)
         }
 
-        XCTAssertEqual(mock.count(characters: "a"), 1)
+        #expect(mock.count(characters: "a") == 1)
     }
 
-    func testOverrideStubWithMoreSpecificParameterMatcher() {
+    @Test
+    func overrideStubWithMoreSpecificParameterMatcher() {
         let mock = MockTestedClass()
         stub(mock) { mock in
-            when(mock.count(characters: anyString())).thenReturn(1)
+            when(mock.count(characters: any())).thenReturn(1)
             when(mock.count(characters: "a")).thenReturn(2)
         }
 
-        XCTAssertEqual(mock.count(characters: "a"), 2)
+        #expect(mock.count(characters: "a") == 2)
     }
 
-    func testUnstubbedSpy() {
+    @Test
+    func unstubbedSpy() {
         let mock = MockTestedClass().withEnabledSuperclassSpy()
 
-        XCTAssertEqual(mock.count(characters: "a"), 1)
+        #expect(mock.count(characters: "a") == 1)
     }
 
-    func testStubOfMultipleDifferentCalls() {
+    @Test
+    func stubOfMultipleDifferentCalls() {
         let mock = MockTestedClass()
         stub(mock) { mock in
             when(mock.readOnlyProperty.get).thenReturn("a")
             when(mock.count(characters: "a")).thenReturn(1)
         }
 
-        XCTAssertEqual(mock.readOnlyProperty, "a")
-        XCTAssertEqual(mock.count(characters: "a"), 1)
+        #expect(mock.readOnlyProperty == "a")
+        #expect(mock.count(characters: "a") == 1)
     }
 
-    func testSubClass() {
+    @Test
+    func subClass() {
         let mock = MockTestedSubclass()
-
-        XCTAssertNotNil(mock)
 
         stub(mock) { mock in
             when(mock.readOnlyProperty.get).thenReturn("a").thenReturn("b", "c")
         }
 
-        XCTAssertEqual(mock.readOnlyProperty, "a")
-        XCTAssertEqual(mock.readOnlyProperty, "b")
-        XCTAssertEqual(mock.readOnlyProperty, "c")
-        XCTAssertEqual(mock.readOnlyProperty, "c")
+        #expect(mock.readOnlyProperty == "a")
+        #expect(mock.readOnlyProperty == "b")
+        #expect(mock.readOnlyProperty == "c")
+        #expect(mock.readOnlyProperty == "c")
     }
 
-    func testSubClassMethod() {
+    @Test
+    func subClassMethod() {
         let mock = MockTestedSubclass()
-
-        XCTAssertNotNil(mock)
 
         stub(mock) { mock in
             when(mock.subclassMethod()).thenReturn(1)
         }
 
-        XCTAssertEqual(mock.subclassMethod(), 1)
+        #expect(mock.subclassMethod() == 1)
     }
 
-    func testSubclassMethodWithStringParameter() {
+    @Test
+    func subclassMethodWithStringParameter() {
         let mock = MockTestedSubclass()
 
-        XCTAssertNotNil(mock)
-
         stub(mock) { mock in
-            when(mock.methodWithParameter(anyInt())).thenReturn("t1")
-            when(mock.methodWithParameter(anyString())).thenReturn("t")
+            when(mock.methodWithParameter(any(Int.self))).thenReturn("t1")
+            when(mock.methodWithParameter(any(String.self))).thenReturn("t")
         }
 
-        XCTAssertEqual(mock.methodWithParameter("a"), "t")
+        #expect(mock.methodWithParameter("a") == "t")
     }
 
-    func testSubclassMethodWithIntParameter() {
+    @Test
+    func subclassMethodWithIntParameter() {
         let mock = MockTestedSubclass()
 
-        XCTAssertNotNil(mock)
-
         stub(mock) { mock in
-            when(mock.methodWithParameter(anyInt())).thenReturn("t1")
-            when(mock.methodWithParameter(anyString())).thenReturn("s1")
+            when(mock.methodWithParameter(any(Int.self))).thenReturn("t1")
+            when(mock.methodWithParameter(any(String.self))).thenReturn("s1")
         }
 
-        XCTAssertEqual(mock.methodWithParameter(1), "t1")
+        #expect(mock.methodWithParameter(1) == "t1")
     }
 
-    func testSubclassProtocolExtensionMethod() {
+    @Test
+    func subclassProtocolExtensionMethod() {
         /// Test dynamic dispatching
         let mock = MockTestedSubclass()
-
-        XCTAssertNotNil(mock)
 
         stub(mock) { mock in
             when(mock.protocolMethod()).thenReturn("a1")
         }
 
-        XCTAssertEqual(mock.protocolMethod(), "a1")
+        #expect(mock.protocolMethod() == "a1")
     }
 
     @available(macOS 10.15, iOS 13.0, watchOS 6.0, tvOS 13.0, *)
-    func testEffectfulProps() async {
+    @Test
+    func effectfulProps() async {
         let mock = MockTestedSubSubClass()
-
-        XCTAssertNotNil(mock)
 
         stub(mock) { stub in
             when(stub.asyncProperty.get).thenReturn(5)
@@ -143,13 +158,13 @@ final class StubbingTest: XCTestCase {
         }
 
         let resultAsync = await mock.asyncProperty
-        XCTAssertEqual(resultAsync, 5)
+        #expect(resultAsync == 5)
 
         let resultThrows = try! mock.throwsProperty
-        XCTAssertEqual(resultThrows, 6)
+        #expect(resultThrows == 6)
 
         let resultAsyncThrows = try! await mock.asyncThrowsProperty
-        XCTAssertEqual(resultAsyncThrows, 7)
+        #expect(resultAsyncThrows == 7)
 
         verify(mock, times(1)).asyncProperty.get()
         verify(mock, times(1)).throwsProperty.get()
@@ -168,7 +183,7 @@ final class StubbingTest: XCTestCase {
         } catch TestError.fromThrows {
             caughtFromThrows = true
         } catch {}
-        XCTAssert(caughtFromThrows)
+        #expect(caughtFromThrows)
 
         var caughtFromAsyncThrows = false
         do {
@@ -176,15 +191,14 @@ final class StubbingTest: XCTestCase {
         } catch TestError.fromAsyncThrows {
             caughtFromAsyncThrows = true
         } catch {}
-        XCTAssert(caughtFromAsyncThrows)
+        #expect(caughtFromAsyncThrows)
     }
     
     @available(macOS 10.15, iOS 13.0, watchOS 6.0, tvOS 13.0, *)
-    func testAsyncMethods() async {
+    @Test
+    func asyncMethods() async {
         let mock = MockTestedSubSubClass()
 
-        XCTAssertNotNil(mock)
-        
         var callNoReturnAsync = false
         var callNoReturnAsyncThrows = false
         
@@ -197,57 +211,56 @@ final class StubbingTest: XCTestCase {
             when(stub.withNoReturnAsyncThrows()).then {
                 callNoReturnAsyncThrows = true
             }
-            when(stub.withAsyncClosure(closure: anyClosure())).thenReturn("async closure")
-            when(stub.withAsyncSendableClosure(closure: anyClosure())).thenReturn("async sendable closure")
-            when(stub.withAsyncClosureAsync(closure: anyClosure())).thenReturn("closure async")
-            when(stub.withAsyncSendableClosureAsync(closure: anyClosure())).thenReturn("sendable closure async")
-            when(stub.withAsyncEscapingClosure(closure: anyClosure())).thenReturn("escaping async")
-            when(stub.withAsyncEscapingSendableClosure(closure: anyClosure())).thenReturn("escaping sendable async")
-            when(stub.withAsyncOptionalClosureAsync(closure: anyClosure())).thenReturn("optional async closure async")
-            when(stub.withAsyncSendableOptionalClosureAsync(closure: anyClosure())).thenReturn("optional async sendable closure async")
+            when(stub.withAsyncClosure(closure: any())).thenReturn("async closure")
+            when(stub.withAsyncSendableClosure(closure: any())).thenReturn("async sendable closure")
+            when(stub.withAsyncClosureAsync(closure: any())).thenReturn("closure async")
+            when(stub.withAsyncSendableClosureAsync(closure: any())).thenReturn("sendable closure async")
+            when(stub.withAsyncEscapingClosure(closure: any())).thenReturn("escaping async")
+            when(stub.withAsyncEscapingSendableClosure(closure: any())).thenReturn("escaping sendable async")
+            when(stub.withAsyncOptionalClosureAsync(closure: any())).thenReturn("optional async closure async")
+            when(stub.withAsyncSendableOptionalClosureAsync(closure: any())).thenReturn("optional async sendable closure async")
         }
         
         let resultAsync = await mock.withAsync()
-        XCTAssertEqual(resultAsync, 10)
+        #expect(resultAsync == 10)
         let resultAsyncThrows = try! await mock.withAsyncThrows()
-        XCTAssertEqual(resultAsyncThrows, 11)
+        #expect(resultAsyncThrows == 11)
         await mock.withNoReturnAsync()
-        XCTAssertTrue(callNoReturnAsync)
+        #expect(callNoReturnAsync)
         try! await mock.withNoReturnAsyncThrows()
-        XCTAssertTrue(callNoReturnAsyncThrows)
-        XCTAssertEqual(mock.withAsyncClosure { p async in
+        #expect(callNoReturnAsyncThrows)
+        #expect(mock.withAsyncClosure { p async in
             return nil
-        }, "async closure")
-        XCTAssertEqual(mock.withAsyncSendableClosure { p async in
+        } == "async closure")
+        #expect(mock.withAsyncSendableClosure { p async in
             return nil
-        }, "async sendable closure")
+        } == "async sendable closure")
         let resultAsyncClosure = await mock.withAsyncClosureAsync(closure: { _ in nil })
-        XCTAssertEqual(resultAsyncClosure, "closure async")
+        #expect(resultAsyncClosure == "closure async")
         let resultAsyncSendableClosure = await mock.withAsyncSendableClosureAsync(closure: { _ in nil })
-        XCTAssertEqual(resultAsyncSendableClosure, "sendable closure async")
-        XCTAssertEqual(mock.withAsyncEscapingClosure(closure: { _ in nil }), "escaping async")
-        XCTAssertEqual(mock.withAsyncEscapingSendableClosure(closure: { _ in nil }), "escaping sendable async")
+        #expect(resultAsyncSendableClosure == "sendable closure async")
+        #expect(mock.withAsyncEscapingClosure(closure: { _ in nil }) == "escaping async")
+        #expect(mock.withAsyncEscapingSendableClosure(closure: { _ in nil }) == "escaping sendable async")
         let resultAsyncClosureAsync = await mock.withAsyncOptionalClosureAsync(closure: { _ in nil })
-        XCTAssertEqual(resultAsyncClosureAsync, "optional async closure async")
+        #expect(resultAsyncClosureAsync == "optional async closure async")
         let resultAsyncSendableClosureAsync = await mock.withAsyncSendableOptionalClosureAsync(closure: { _ in nil })
-        XCTAssertEqual(resultAsyncSendableClosureAsync, "optional async sendable closure async")
+        #expect(resultAsyncSendableClosureAsync == "optional async sendable closure async")
         
         verify(mock, times(1)).withAsync()
         verify(mock, times(1)).withNoReturnAsync()
-        verify(mock, times(1)).withAsyncClosure(closure: anyClosure())
-        verify(mock, times(1)).withAsyncSendableClosure(closure: anyClosure())
-        verify(mock, times(1)).withAsyncClosureAsync(closure: anyClosure())
-        verify(mock, times(1)).withAsyncSendableClosureAsync(closure: anyClosure())
-        verify(mock, times(1)).withAsyncEscapingClosure(closure: anyClosure())
-        verify(mock, times(1)).withAsyncEscapingSendableClosure(closure: anyClosure())
-        verify(mock, times(1)).withAsyncOptionalClosureAsync(closure: anyClosure())
-        verify(mock, times(1)).withAsyncSendableOptionalClosureAsync(closure: anyClosure())
+        verify(mock, times(1)).withAsyncClosure(closure: any())
+        verify(mock, times(1)).withAsyncSendableClosure(closure: any())
+        verify(mock, times(1)).withAsyncClosureAsync(closure: any())
+        verify(mock, times(1)).withAsyncSendableClosureAsync(closure: any())
+        verify(mock, times(1)).withAsyncEscapingClosure(closure: any())
+        verify(mock, times(1)).withAsyncEscapingSendableClosure(closure: any())
+        verify(mock, times(1)).withAsyncOptionalClosureAsync(closure: any())
+        verify(mock, times(1)).withAsyncSendableOptionalClosureAsync(closure: any())
     }
 
-    func testSubclassWithGrandparentsInheritanceAcceptanceTest() {
+    @Test
+    func subclassWithGrandparentsInheritanceAcceptanceTest() throws {
         let mock = MockTestedSubSubClass()
-
-        XCTAssertNotNil(mock)
 
         var setReadWriteProperty: Int = -1
         var setOptionalProperty = -1
@@ -263,48 +276,48 @@ final class StubbingTest: XCTestCase {
             when(stub.subSubMethod()).thenReturn("not nil")
 
             // sub-class
-            when(stub.withImplicitlyUnwrappedOptional(i: anyInt())).thenReturn("implicit unwrapped return")
+            when(stub.withImplicitlyUnwrappedOptional(i: any())).thenReturn("implicit unwrapped return")
             when(stub.withThrows()).thenReturn(10)
             when(stub.withNamedTuple(tuple: any())).thenReturn(11)
             when(stub.subclassMethod()).thenReturn(12)
-            when(stub.withOptionalClosureAndReturn(anyString(), closure: isNil())).thenReturn(2)
-            when(stub.withOptionalClosureAndReturn(anyString(), closure: anyClosure())).thenReturn(3)
-            when(stub.withClosureAndParam(anyString(), closure: anyClosure())).thenReturn(3)
-            when(stub.withMultClosures(closure: anyClosure(), closureB: anyClosure(), closureC: anyClosure())).thenReturn(4)
-            when(stub.withThrowingClosure(closure: anyThrowingClosure())).thenReturn("throwing closure")
-            when(stub.withThrowingClosureThrows(closure: anyThrowingClosure())).thenReturn("closure throwing")
-            when(stub.withThrowingEscapingClosure(closure: anyThrowingClosure())).thenReturn("escaping closure")
-            when(stub.withThrowingOptionalClosureThrows(closure: anyOptionalThrowingClosure())).thenReturn("optional closure throwing")
-            when(stub.methodWithParameter(anyString())).thenReturn("parameter string")
-            when(stub.methodWithParameter(anyInt())).thenReturn("parameter int")
+            when(stub.withOptionalClosureAndReturn(any(), closure: isNil())).thenReturn(2)
+            when(stub.withOptionalClosureAndReturn(any(), closure: notNil())).thenReturn(3)
+            when(stub.withClosureAndParam(any(), closure: any())).thenReturn(3)
+            when(stub.withMultClosures(closure: any(), closureB: any(), closureC: any())).thenReturn(4)
+            when(stub.withThrowingClosure(closure: any())).thenReturn("throwing closure")
+            when(stub.withThrowingClosureThrows(closure: any())).thenReturn("closure throwing")
+            when(stub.withThrowingEscapingClosure(closure: any())).thenReturn("escaping closure")
+            when(stub.withThrowingOptionalClosureThrows(closure: any())).thenReturn("optional closure throwing")
+            when(stub.methodWithParameter(any(String.self))).thenReturn("parameter string")
+            when(stub.methodWithParameter(any(Int.self))).thenReturn("parameter int")
 
             // class
             when(stub.privateSetProperty.get).thenReturn(5)
             when(stub.readOnlyProperty.get).thenReturn("b")
-            when(stub.readWriteProperty.set(anyInt())).then { i in
+            when(stub.readWriteProperty.set(any())).then { i in
                 setReadWriteProperty = i
             }
             when(stub.readWriteProperty.get).thenReturn(7)
-            when(stub.optionalProperty.set(anyInt())).then { i in
+            when(stub.optionalProperty.set(any())).then { i in
                 setOptionalProperty = i!
             }
             when(stub.optionalProperty.get).thenReturn(8)
             when(stub.noReturn()).then { _ in
                 callNoReturn = true
             }
-            when(stub.count(characters: anyString())).thenReturn(9)
+            when(stub.count(characters: any())).thenReturn(9)
             when(stub.withNoReturnThrows()).then { _ in
                 callNoReturnThrows = true
             }
-            when(stub.withClosure(anyClosure())).thenReturn(14)
-            when(stub.withAutoClosure(action: anyClosure())).thenReturn(16)
-            when(stub.withEscape(anyString(), action: anyClosure())).then { _ in
+            when(stub.withClosure(any())).thenReturn(14)
+            when(stub.withAutoClosure(action: any())).thenReturn(16)
+            when(stub.withEscape(any(), action: any())).then { _ in
                 callWithEscape = true
             }
-            when(stub.withOptionalClosure(anyString(), closure: anyClosure())).then { _ in
+            when(stub.withOptionalClosure(any(), closure: any())).then { _ in
                 callWithOptionalClosure = true
             }
-            when(stub.withLabelAndUnderscore(labelA: anyString(), anyString())).then { _ in
+            when(stub.withLabelAndUnderscore(labelA: any(), any())).then { _ in
                 callWithLabelAndUnderscore = true
             }
             when(stub.callingCountCharactersMethodWithHello()).thenReturn(15)
@@ -315,68 +328,68 @@ final class StubbingTest: XCTestCase {
 
         //
         // Test stubbing
-        XCTAssertEqual(mock.subSubMethod(), "not nil")
+        #expect(mock.subSubMethod() == "not nil")
 
         // sub-class
-        XCTAssertEqual(mock.withImplicitlyUnwrappedOptional(i: 0), "implicit unwrapped return")
-        XCTAssertEqual(try! mock.withThrows(), 10)
-        XCTAssertEqual(mock.withNamedTuple(tuple: (a: "A", b: "B")), 11)
-        XCTAssertEqual(mock.subclassMethod(), 12)
-        XCTAssertEqual(mock.withOptionalClosureAndReturn("a", closure: Optional.none), 2)
-        XCTAssertEqual(mock.withOptionalClosureAndReturn("a", closure: { _ in }), 3)
-        XCTAssertEqual(mock.withClosureAndParam("a", closure: { _ in 0 }), 3)
-        XCTAssertEqual(mock.withMultClosures(closure: { _ in 0 }, closureB: { _ in 1 }, closureC: { _ in 2 }), 4)
-        XCTAssertEqual(mock.withThrowingClosure { p throws in
+        #expect(mock.withImplicitlyUnwrappedOptional(i: 0) == "implicit unwrapped return")
+        #expect(try! mock.withThrows() == 10)
+        #expect(mock.withNamedTuple(tuple: (a: "A", b: "B")) == 11)
+        #expect(mock.subclassMethod() == 12)
+        #expect(mock.withOptionalClosureAndReturn("a", closure: Optional.none) == 2)
+        #expect(mock.withOptionalClosureAndReturn("a", closure: { _ in }) == 3)
+        #expect(mock.withClosureAndParam("a", closure: { _ in 0 }) == 3)
+        #expect(mock.withMultClosures(closure: { _ in 0 }, closureB: { _ in 1 }, closureC: { _ in 2 }) == 4)
+        #expect(mock.withThrowingClosure { p throws in
             return nil
-        }, "throwing closure")
-        XCTAssertEqual(try! mock.withThrowingClosureThrows(closure: { _ in nil }), "closure throwing")
-        XCTAssertEqual(mock.withThrowingEscapingClosure(closure: { _ in nil }), "escaping closure")
-        XCTAssertEqual(try! mock.withThrowingOptionalClosureThrows(closure: { _ in nil }), "optional closure throwing")
-        XCTAssertEqual(mock.methodWithParameter("a"), "parameter string")
-        XCTAssertEqual(mock.methodWithParameter(1), "parameter int")
+        } == "throwing closure")
+        #expect(try! mock.withThrowingClosureThrows(closure: { _ in nil }) == "closure throwing")
+        #expect(mock.withThrowingEscapingClosure(closure: { _ in nil }) == "escaping closure")
+        #expect(try! mock.withThrowingOptionalClosureThrows(closure: { _ in nil }) == "optional closure throwing")
+        #expect(mock.methodWithParameter("a") == "parameter string")
+        #expect(mock.methodWithParameter(1) == "parameter int")
 
         // class
-        XCTAssertEqual(mock.privateSetProperty, 5)
-        XCTAssertEqual(mock.readOnlyProperty, "b")
-        XCTAssertEqual({
+        #expect(mock.privateSetProperty == 5)
+        #expect(mock.readOnlyProperty == "b")
+        #expect({
             mock.readWriteProperty = 100
             return setReadWriteProperty
-        }(), 100)
-        XCTAssertEqual(mock.readWriteProperty, 7)
-        XCTAssertEqual({
+        }() == 100)
+        #expect(mock.readWriteProperty == 7)
+        #expect({
             mock.optionalProperty = 200
             return setOptionalProperty
-        }(), 200)
-        XCTAssertEqual(mock.optionalProperty, 8)
-        XCTAssertTrue({
+        }() == 200)
+        #expect(mock.optionalProperty == 8)
+        #expect({
             mock.noReturn()
             return callNoReturn
         }())
-        XCTAssertEqual(mock.count(characters: "a"), 9)
-        XCTAssertTrue({
+        #expect(mock.count(characters: "a") == 9)
+        #expect({
             try! mock.withNoReturnThrows()
             return callNoReturnThrows
         }())
-        XCTAssertEqual(mock.withClosure { _ in
+        #expect(mock.withClosure { _ in
             41
-        }, 14)
-        XCTAssertEqual(mock.withAutoClosure(action: 42), 16)
-        XCTAssertTrue({
+        } == 14)
+        #expect(mock.withAutoClosure(action: 42) == 16)
+        #expect({
             mock.withEscape("a") { _ in }
             return callWithEscape
         }())
-        XCTAssertTrue({
+        #expect({
             mock.withOptionalClosure("a") { _ in }
             return callWithOptionalClosure
         }())
-        XCTAssertTrue({
+        #expect({
             mock.withLabelAndUnderscore(labelA: "labelA", "any")
             return callWithLabelAndUnderscore
         }())
-        XCTAssertEqual(mock.callingCountCharactersMethodWithHello(), 15)
+        #expect(mock.callingCountCharactersMethodWithHello() == 15)
 
         // Protocol
-        XCTAssertEqual(mock.protocolMethod(), "protocol method")
+        #expect(mock.protocolMethod() == "protocol method")
 
         //
         // Test Verification
@@ -384,59 +397,59 @@ final class StubbingTest: XCTestCase {
         verify(mock, times(1)).subSubMethod()
 
         // sub-class
-        verify(mock, times(1)).withImplicitlyUnwrappedOptional(i: anyInt())
+        verify(mock, times(1)).withImplicitlyUnwrappedOptional(i: any())
         verify(mock, times(1)).withThrows()
         verify(mock, times(1)).withNamedTuple(tuple: any())
         verify(mock, times(1)).subclassMethod()
-        verify(mock, times(1)).withOptionalClosureAndReturn(anyString(), closure: isNil())
-        verify(mock, times(1)).withClosureAndParam(anyString(), closure: anyClosure())
-        verify(mock, times(1)).withMultClosures(closure: anyClosure(), closureB: anyClosure(), closureC: anyClosure())
-        verify(mock, times(1)).withThrowingClosure(closure: anyThrowingClosure())
-        verify(mock, times(1)).withThrowingClosureThrows(closure: anyThrowingClosure())
-        verify(mock, times(1)).withThrowingEscapingClosure(closure: anyThrowingClosure())
-        verify(mock, times(1)).withThrowingOptionalClosureThrows(closure: anyOptionalThrowingClosure())
-        verify(mock, times(1)).methodWithParameter(anyString())
-        verify(mock, times(1)).methodWithParameter(anyInt())
+        verify(mock, times(1)).withOptionalClosureAndReturn(any(), closure: isNil())
+        verify(mock, times(1)).withClosureAndParam(any(), closure: any())
+        verify(mock, times(1)).withMultClosures(closure: any(), closureB: any(), closureC: any())
+        verify(mock, times(1)).withThrowingClosure(closure: any())
+        verify(mock, times(1)).withThrowingClosureThrows(closure: any())
+        verify(mock, times(1)).withThrowingEscapingClosure(closure: any())
+        verify(mock, times(1)).withThrowingOptionalClosureThrows(closure: any())
+        verify(mock, times(1)).methodWithParameter(any(String.self))
+        verify(mock, times(1)).methodWithParameter(any(Int.self))
 
         // class
         verify(mock, times(1)).privateSetProperty.get()
         verify(mock, times(1)).readOnlyProperty.get()
-        verify(mock, times(1)).readWriteProperty.set(anyInt())
+        verify(mock, times(1)).readWriteProperty.set(any())
         verify(mock, times(1)).readWriteProperty.get()
-        verify(mock, times(1)).optionalProperty.set(anyInt())
+        verify(mock, times(1)).optionalProperty.set(any())
         verify(mock, times(1)).optionalProperty.get()
         verify(mock, times(1)).noReturn()
-        verify(mock, times(1)).count(characters: anyString())
+        verify(mock, times(1)).count(characters: any())
         verify(mock, times(1)).withNoReturnThrows()
-        verify(mock, times(1)).withClosure(anyClosure())
-        verify(mock, times(1)).withAutoClosure(action: anyClosure())
-        verify(mock, times(1)).withEscape(anyString(), action: anyClosure())
-        verify(mock, times(1)).withOptionalClosure(anyString(), closure: anyClosure())
-        verify(mock, times(1)).withLabelAndUnderscore(labelA: anyString(), anyString())
+        verify(mock, times(1)).withClosure(any())
+        verify(mock, times(1)).withAutoClosure(action: any())
+        verify(mock, times(1)).withEscape(any(), action: any())
+        verify(mock, times(1)).withOptionalClosure(any(), closure: any())
+        verify(mock, times(1)).withLabelAndUnderscore(labelA: any(), any())
         verify(mock, times(1)).callingCountCharactersMethodWithHello()
 
         // protocol
         verify(mock, times(1)).protocolMethod()
     }
 
-    func testSubProtocolMethod() {
+    @Test
+    func subProtocolMethod() async {
         let mock = MockTestedSubProtocol()
 
-        XCTAssertNotNil(mock)
-
-        let invocationExpectation = expectation(description: "function is called")
-        stub(mock) { mock in
-            when(mock.noReturnSub()).then {
-                invocationExpectation.fulfill()
+        await confirmation("function is called") { called in
+            stub(mock) { mock in
+                when(mock.noReturnSub()).then {
+                    called()
+                }
             }
-        }
 
-        mock.noReturnSub()
-        waitForExpectations(timeout: 0.1, handler: nil)
+            mock.noReturnSub()
+        }
     }
     
-    func testThreadSafety() {
-        let mock = MockTestedClass()
+    @Test
+    func threadSafety() {
+        let mock = MockConcurrentCounter()
         stub(mock) { mock in
             when(mock.count(characters: any())).thenReturn(0, 1, 2, 3, 4, 5, 6, 7, 8, 9)
         }

@@ -1,62 +1,119 @@
+#if canImport(FoundationEssentials)
+import FoundationEssentials
+#else
 import Foundation
+#endif
 import ArgumentParser
-import TOMLKit
-@preconcurrency import FileKit
 
 @main
-@available(macOS 12, *)
 struct GenerateCommand: AsyncParsableCommand {
-    nonisolated(unsafe) static var configuration = CommandConfiguration(
-        commandName: "Generate",
-        abstract: "Cuckoo CLI tool for generating mocks according to the specified configuration.",
+    static let configuration = CommandConfiguration(
+        commandName: "CuckooGenerator",
+        abstract: "Generates Cuckoo mocks for the modules of a Cuckoofile.",
         version: version,
         helpNames: .shortAndLong
     )
 
     @Option(
         name: [.customLong("configuration")],
-        help: "Set Cuckoofile path. By default the Cuckoonator looks for it in the project root.",
+        help: "The Cuckoofile to read. By default, Cuckoofile.toml in $PROJECT_DIR, then in the current directory.",
         completion: .file()
     )
     var configurationPath: String?
 
+    @Option(
+        name: [.customLong("sources-list")],
+        help: """
+            A file listing source files, one per line, for the modules that don't set `sources`: a path, or the \
+            Swift module the file belongs to, a tab and the path. The build plugins pass the files of the targets \
+            they generate for.
+            """,
+        completion: .file()
+    )
+    var sourcesListPath: String?
+
+    @Option(
+        name: [.customLong("source")],
+        help: """
+            A source file for the modules that don't set `sources`, in the form of a `--sources-list` line. Repeat it \
+            for each file. The build plugins pass a target's files this way unless the list is long.
+            """
+    )
+    var sourceEntries: [String] = []
+
     @Flag(help: "Include extra information during generation and in the generated code.")
     var verbose = false
 
-    private var overriddenOutput: String?
+    func run() async throws {
+        try await run(environment: ProcessInfo.processInfo.environment)
+    }
 
-    mutating func run() async throws {
-        Logger.shared.logLevel = verbose ? .verbose : .info
-
-        let projectDir = ProcessInfo.processInfo.environment["PROJECT_DIR"]
-        let configurationFile = [
-            configurationPath.map { Path($0) }?.relative(to: projectDir)?.rawValue,
-            projectDir.map { "\($0)/Cuckoofile.toml" },
-            "\(FileManager.default.currentDirectoryPath)/Cuckoofile.toml",
-        ]
-        .lazy
-        .compactMap { pathString -> (path: Path, contents: String)? in
-            guard let pathString else { return nil }
-            let path = Path(pathString, expandingTilde: true)
-            guard let contents = try? String(contentsOfFile: path.rawValue, encoding: .utf8) else { return nil }
-            return (path: path, contents: contents)
+    /// Generates with `environment` as the process's: the build plugins pass `PROJECT_DIR`, `CUCKOO_OVERRIDE_OUTPUT`,
+    /// `CUCKOO_MODULE_NAME` and `CUCKOO_SOURCE_MODULE`(`_DIRECTORY`) this way.
+    func run(environment: [String: String]) async throws {
+        try await Logger.$level.withValue(verbose ? .verbose : .info) {
+            try await generate(environment: environment)
         }
-        .first
+    }
+
+    private func generate(environment: [String: String]) async throws {
+        let projectDir = environment["PROJECT_DIR"]
+        let configurationFile: (path: Path, contents: String)?
+        if let configurationPath {
+            // A relative path resolves against the project directory when there is one, else the current directory.
+            let path = Path(configurationPath, expandingTilde: true)
+                .relative(to: projectDir ?? FileManager.default.currentDirectoryPath)
+            do {
+                configurationFile = (path, try String(contentsOfFile: path.rawValue, encoding: .utf8))
+            } catch {
+                throw GenerateError.unreadableConfiguration(path: path.rawValue, error)
+            }
+        } else {
+            configurationFile = [
+                projectDir.map { URL(filePath: $0, directoryHint: .isDirectory).appending(path: "Cuckoofile.toml").path(percentEncoded: false) },
+                URL(filePath: FileManager.default.currentDirectoryPath, directoryHint: .isDirectory)
+                    .appending(path: "Cuckoofile.toml").path(percentEncoded: false),
+            ]
+            .lazy
+            .compactMap { pathString -> (path: Path, contents: String)? in
+                guard let pathString else { return nil }
+                let path = Path(pathString, expandingTilde: true)
+                guard let contents = try? String(contentsOfFile: path.rawValue, encoding: .utf8) else { return nil }
+                return (path: path, contents: contents)
+            }
+            .first
+        }
 
         guard let configurationFile else { throw GenerateError.missingConfiguration }
 
         log(.info, message: "Using configuration file at path:", configurationFile.path)
 
-        overriddenOutput = ProcessInfo.processInfo.environment["CUCKOO_OVERRIDE_OUTPUT"]
-        Module.overriddenOutput = overriddenOutput
+        let overriddenOutput = environment["CUCKOO_OVERRIDE_OUTPUT"]
+        let requestedModuleName = environment["CUCKOO_MODULE_NAME"]
+        let sourceModule = environment["CUCKOO_SOURCE_MODULE"].flatMap { name in
+            environment["CUCKOO_SOURCE_MODULE_DIRECTORY"].map { Module.SourceModule(name: name, directory: Path($0)) }
+        }
 
-        let modules = try modules(
+        // The plugins pass a target's files as `--source` arguments, or as a `--sources-list` file when there are many.
+        let pluginSources: [Module.PluginSource]? = if sourcesListPath == nil && sourceEntries.isEmpty {
+            nil
+        } else {
+            try (sourcesListPath.map(Self.sourcesList(at:)) ?? []) + sourceEntries.map(Self.pluginSource(fromLine:))
+        }
+
+        for warning in Cuckoofile.warnings(for: configurationFile.contents, module: requestedModuleName) {
+            printToStandardError("warning: cuckoo: \(configurationFile.path): \(warning)\n")
+        }
+        let modules = try Cuckoofile.modules(
+            from: configurationFile.contents,
             configurationPath: configurationFile.path,
-            contents: configurationFile.contents
+            overriddenOutput: overriddenOutput,
+            requestedModuleName: requestedModuleName,
+            sourceModule: sourceModule,
+            pluginSources: pluginSources
         )
 
         if modules.isEmpty {
-            let requestedModuleName = ProcessInfo.processInfo.environment["CUCKOO_MODULE_NAME"]
             if let requestedModuleName {
                 log(.info, message: "No module named '\(requestedModuleName)' found in Cuckoofile, skipping generation.")
             }
@@ -68,155 +125,161 @@ struct GenerateCommand: AsyncParsableCommand {
             return
         }
 
-        // To not capture mutating self.
-        let verbose = self.verbose
-
-        await modules.concurrentForEach { module in
-            do {
-                let generatedFiles = try await Generator.generate(for: module, verbose: verbose)
-                let outputPath = Path(module.output, expandingTilde: true)
-                let absoluteOutputPath: Path
-                if outputPath.isAbsolute {
-                    absoluteOutputPath = outputPath
-                } else {
-                    absoluteOutputPath = configurationFile.path.parent + outputPath
-                }
-                let isOutputDirectory: Bool
-                if absoluteOutputPath.exists && absoluteOutputPath.isDirectory {
-                    isOutputDirectory = true
-                } else {
-                    isOutputDirectory = absoluteOutputPath.pathExtension.isEmpty
-                    // Create directory structure.
-                    if isOutputDirectory {
-                        try absoluteOutputPath.createDirectory(withIntermediateDirectories: true)
-                    } else {
-                        try absoluteOutputPath.parent.createDirectory(withIntermediateDirectories: true)
-                    }
-                }
-                if isOutputDirectory {
-                    await generatedFiles.concurrentForEach { generatedFile in
-                        let originalFileName = generatedFile.path.fileNameWithoutExtension
-                        let fileNameWithoutExtension = module.filenameFormat
-                            .map { $0.replacingOccurrences(of: "{}", with: originalFileName) }
-                            ?? originalFileName
-                        let outputFile = TextFile(path: absoluteOutputPath + "\(fileNameWithoutExtension).swift")
-                        do {
-                            try outputFile.write(generatedFile.contents)
-                        } catch {
-                            log(.error, message: "Failed to write to file '\(outputFile)':", error)
-                        }
-                    }
-                } else {
-                    let outputFile = TextFile(path: absoluteOutputPath)
-                    do {
-                        try outputFile.write(generatedFiles.map(\.contents).joined(separator: "\n\n"))
-                    } catch {
-                        log(.error, message: "Failed to write to file '\(outputFile)':", error)
-                    }
-                }
-            } catch {
-                log(.error, message: "Failed to generate mocks for module \(module.name):", error)
+        // Modules that write to the same file are joined into it.
+        var fileOutputs: [(path: Path, modules: [Module])] = []
+        var directoryOutputs: [(path: Path, module: Module)] = []
+        for module in modules {
+            let outputPath = Path(module.output, expandingTilde: true)
+            let absoluteOutputPath = outputPath.isAbsolute ? outputPath : configurationFile.path.parent + outputPath
+            // An existing directory, or a path without an extension, is a directory of one file per source.
+            if absoluteOutputPath.isDirectory || absoluteOutputPath.pathExtension.isEmpty {
+                directoryOutputs.append((absoluteOutputPath, module))
+            } else if let index = fileOutputs.firstIndex(where: { $0.path.standardRawValue == absoluteOutputPath.standardRawValue }) {
+                fileOutputs[index].modules.append(module)
+            } else {
+                fileOutputs.append((absoluteOutputPath, [module]))
             }
+        }
+
+        // A failure doesn't stop the other outputs, but it fails the run, so a build doesn't go on with stale mocks.
+        let generated = await directoryOutputs.concurrentMap { output -> Result<[(path: Path, contents: String, module: String)], DirectoryOutputError> in
+            let module = output.module
+            do {
+                try output.path.createDirectory(withIntermediateDirectories: true)
+                let generatedFiles = try await Generator.generate(for: module, singleFileOutput: false, verbose: verbose)
+                let names = Self.outputNames(for: generatedFiles.map(\.path))
+                return .success(zip(generatedFiles, names).map { generatedFile, originalFileName in
+                    let fileNameWithoutExtension = module.filenameFormat
+                        .map { $0.replacing("{}", with: originalFileName) }
+                        ?? originalFileName
+                    return (output.path + "\(fileNameWithoutExtension).swift", generatedFile.contents, module.name)
+                })
+            } catch {
+                return .failure(DirectoryOutputError(message: "Failed to generate mocks for module \(module.name): \(error)"))
+            }
+        }
+        var directoryFailures = generated.compactMap { result -> String? in
+            if case .failure(let error) = result { return error.message }
+            return nil
+        }
+        // Two modules writing the same file in a shared directory would overwrite each other, so neither writes it and
+        // the run fails. Paths are compared ignoring case, as the default file systems on macOS and Windows do.
+        let files = generated.flatMap { (try? $0.get()) ?? [] }
+        let clashes = Dictionary(grouping: files, by: { $0.path.standardRawValue.lowercased() })
+            .filter { Set($0.value.map(\.module)).count > 1 }
+        directoryFailures += clashes.values.map { clash in
+            let modules = Set(clash.map(\.module)).sorted().joined(separator: " and ")
+            return "Modules \(modules) would both write '\(clash[0].path)': give them different output directories, or a filenameFormat."
+        }.sorted()
+        directoryFailures += await files.filter { clashes[$0.path.standardRawValue.lowercased()] == nil }
+            .concurrentCompactMap { file -> String? in
+                let outputFile = TextFile(path: file.path)
+                do {
+                    try outputFile.write(file.contents)
+                    return nil
+                } catch {
+                    return "Failed to write to file '\(outputFile)': \(error)"
+                }
+            }
+
+        let fileFailures = await fileOutputs.concurrentCompactMap { output -> String? in
+            let names = output.modules.map(\.name).joined(separator: ", ")
+            do {
+                try output.path.parent.createDirectory(withIntermediateDirectories: true)
+                let contents = if let module = output.modules.first, output.modules.count == 1 {
+                    try await Generator.generate(for: module, singleFileOutput: true, verbose: verbose)
+                        .map(\.contents)
+                        .joinedByBlankLines()
+                } else {
+                    try await Generator.generateJoined(for: output.modules, verbose: verbose)
+                }
+                let outputFile = TextFile(path: output.path)
+                do {
+                    try outputFile.write(contents)
+                } catch {
+                    return "Failed to write to file '\(outputFile)': \(error)"
+                }
+                return nil
+            } catch {
+                return "Failed to generate mocks for module \(names): \(error)"
+            }
+        }
+
+        let failures = directoryFailures + fileFailures
+        guard failures.isEmpty else {
+            for failure in failures {
+                printToStandardError("error: \(failure)\n")
+            }
+            throw ExitCode.failure
         }
     }
 
-    func modules(configurationPath: Path, contents: String) throws -> [Module] {
-        let requestedModuleName = ProcessInfo.processInfo.environment["CUCKOO_MODULE_NAME"]
-
-        var errorMessages: [String] = []
-        var globalOutput: String? = overriddenOutput
-        var allModules: [Module] = []
-        let table = try TOMLTable(string: contents)
-
-        // Sorting to make sure global properties are evaluated first to be available as fallbacks.
-        let sortedTable = table.sorted { lhs, rhs in
-            let (_, lhsValue) = lhs
-            let (_, rhsValue) = rhs
-            switch (lhsValue.type, rhsValue.type) {
-            case (.table, .table):
-                return true
-            case (.table, _):
-                return false
-            case (_, .table):
-                return true
-            default:
-                return true
+    /// The name of each source file's mocks in a directory output: the file's name, or, for files that share one,
+    /// enough of their parent directories, joined by `_`, to tell them apart (`A/User.swift` and `B/User.swift`
+    /// give `A_User` and `B_User`).
+    static func outputNames(for sources: [Path]) -> [String] {
+        // Names differing only in case are one file on macOS's default file system.
+        let groups = Dictionary(grouping: sources.indices) { sources[$0].fileNameWithoutExtension.lowercased() }
+        var names = sources.map(\.fileNameWithoutExtension)
+        for indices in groups.values where indices.count > 1 {
+            let directories = indices.map { sources[$0].parent.components.map(\.fileName).filter { $0 != "/" } }
+            let longest = directories.map(\.count).max() ?? 0
+            // The fewest parent directories that make the group's names unique; all of them when even that doesn't.
+            let depth = (1...max(longest, 1)).first { depth in
+                Set(directories.map { $0.suffix(depth).joined(separator: "/").lowercased() }).count == indices.count
+            } ?? longest
+            for (index, directory) in zip(indices, directories) {
+                names[index] = (directory.suffix(depth) + [names[index]]).joined(separator: "_")
             }
         }
+        return names
+    }
 
-        let decoder = TOMLDecoder()
-        for (key, value) in sortedTable {
-            switch key {
-            case "output":
-                if globalOutput == nil {
-                    log(.verbose, message: "Global output:", globalOutput as Any)
-                    globalOutput = value.string
-                } else {
-                    errorMessages.append("Multiple global `output` parameters. Behavior is undefined.")
-                }
-            case "modules":
-                guard let modulesTable = value.table else {
-                    throw GenerateError.modulesMustBeTable
-                }
-                for (moduleName, innards) in modulesTable {
-                    guard let moduleTable = innards.table else {
-                        throw GenerateError.modulesMustBeTable
-                    }
-                    let dto = try decoder.decode(Module.DTO.self, from: moduleTable)
-                    do {
-                        let module = try Module(
-                            name: moduleName,
-                            output: globalOutput,
-                            configurationPath: configurationPath,
-                            dto: dto
-                        )
-                        log(.verbose, message: "Module \(moduleName):", module)
-                        allModules.append(module)
-                    } catch {
-                        errorMessages.append(String(describing: error))
-                    }
-                }
-            default:
-                continue
-            }
+    /// The files in a `--sources-list` file, one per line: a path, or a Swift module, a tab and a path. A relative
+    /// path resolves against the current directory.
+    static func sourcesList(at path: String) throws -> [Module.PluginSource] {
+        let contents: String
+        do {
+            contents = try String(contentsOfFile: Path(path, expandingTilde: true).rawValue, encoding: .utf8)
+        } catch {
+            throw GenerateError.unreadableSourcesList(path: path, error)
         }
+        return contents.split(whereSeparator: \.isNewline).map(pluginSource(fromLine:))
+    }
 
-        guard errorMessages.isEmpty else {
-            throw GenerateError.configurationErrors(details: errorMessages)
+    /// One `--sources-list` line or `--source` value: a path, or a Swift module, a tab and a path.
+    static func pluginSource(fromLine line: some StringProtocol) -> Module.PluginSource {
+        guard let tab = line.firstIndex(of: "\t") else {
+            return Module.PluginSource(path: Path(String(line)).absolute, swiftModule: nil)
         }
-
-        if let requestedModuleName {
-            return allModules.filter { $0.name == requestedModuleName }
-        }
-        return allModules
+        let swiftModule = String(line[..<tab])
+        return Module.PluginSource(
+            path: Path(String(line[line.index(after: tab)...])).absolute,
+            swiftModule: swiftModule.isEmpty ? nil : swiftModule
+        )
     }
 
     private enum GenerateError: Error, CustomStringConvertible {
         case missingConfiguration
-        case modulesMustBeTable
-        case configurationErrors(details: [String])
-
-        static func configurationError(_ detail: String) -> GenerateError {
-            .configurationErrors(details: [detail])
-        }
+        case unreadableSourcesList(path: String, any Error)
+        case unreadableConfiguration(path: String, any Error)
 
         var description: String {
             switch self {
             case .missingConfiguration:
                 return """
-                Failed to find Cuckoofile configuration.
-                Expected in project folder through $PROJECT_DIR or in the same directory where the Cuckoonator was called.
+                No Cuckoofile.toml found. The generator looks in $PROJECT_DIR, which the build plugin sets to the package's or \
+                Xcode project's folder, and then in the current directory. Pass --configuration to name another file.
                 """
-            case .modulesMustBeTable:
-                return """
-                Modules must be TOML tables. Define them as \("[modules.ModuleName]".bold) with properties beneath.
-                """
-            case .configurationErrors(let details):
-                return """
-                Cuckoofile contains errors:
-                \(details.map { "\t- \($0)" }.joined(separator: "\n"))
-                """
+            case .unreadableSourcesList(let path, let error):
+                return "Failed to read the sources list at '\(path)': \(error)"
+            case .unreadableConfiguration(let path, let error):
+                return "Failed to read the Cuckoofile at '\(path)': \(error)"
             }
         }
+    }
+
+    private struct DirectoryOutputError: Error {
+        let message: String
     }
 }
